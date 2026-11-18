@@ -65,6 +65,9 @@ jobs:
         working-directory: tools/table-filter
         run: uv run python -m unittest discover -s tests -v
 
+      - name: Test Pages column layout and shared URL settings
+        run: node --test tools/table-filter/tests/pages-index-columns.test.cjs
+
       - name: Build filtered difficulty table
         run: uv run python tools/table-filter/filter_table.py --config tools/table-filter/config/filter_config.json
 

@@ -3,7 +3,7 @@
 songdata.db の song テーブルに対する WHERE 断片で許可ハッシュ集合を作り、
 難易度表のヘッダー JSON / データ JSON を突き合わせてフィルタした結果を docs に書き出す。
 
-処理の分割先: http_fetch / sql_where_guard / beatoraja_rows / level_stats。
+処理の分割先: http_fetch / sql_where_guard / chart_merge / beatoraja_rows / level_stats。
 beatoraja の songdata.db（テーブル song）を想定。実行は GitHub Actions でもローカルでも可（標準ライブラリのみ）。
 """
 
@@ -15,11 +15,10 @@ import os
 import re
 import sqlite3
 import sys
-from typing import Any, Mapping, MutableMapping, Sequence
+from typing import Any, Mapping, MutableMapping
 from urllib.parse import quote, urljoin
 
 from _io_helpers import save_json
-from _level_normalizer import level_to_float, level_to_lookup_keys
 from beatoraja_rows import (
     apply_beatoraja_custom_level_to_level,
     normalize_beatoraja_chart_row,
@@ -28,16 +27,12 @@ from beatoraja_rows import (
     sanitize_header_for_beatoraja,
     strip_keys_cfg,
     sync_header_level_order_from_beatoraja_rows,
-    validate_json_field_name,
 )
+from chart_merge import MergedCharts
 from http_fetch import fetch_bytes
-from level_stats import (
-    build_merged_custom_level_rows,
-    level_bucket_for_stats,
-    merge_level_compare_rows,
-    sort_level_stat_keys,
-)
+from level_stats import build_merged_custom_level_rows, build_source_level_stats
 from source_tables import (
+    SourceTable,
     effective_custom_level_maps,
     extract_source_table_entries,
     load_resolved_filter_config,
@@ -108,14 +103,34 @@ def _resolve_bmstable_header_url(page_or_json_url: str) -> str:
     return u
 
 
-def _header_display_name(header_obj: Mapping[str, Any], idx: int) -> str:
+def _header_display_name(header_obj: Mapping[str, Any], index: int) -> str:
     for key in ("name", "Name", "title", "Title"):
         v = header_obj.get(key)
         if v is not None:
             s = str(v).strip()
             if s:
                 return s
-    return f"表 {idx + 1}"
+    return f"表 {index}"
+
+
+def _fetch_source_table(
+    header_url: str, data_url_override: str, *, timeout: float, retries: int, backoff_seconds: float
+) -> tuple[dict[str, Any], list[Any]]:
+    def fetch_json(url: str, kind: str) -> Any:
+        raw = fetch_bytes(url, timeout=timeout, retries=retries, backoff_seconds=backoff_seconds)
+        return _json_from_http_body(raw, kind=kind, url=url)
+
+    header = fetch_json(header_url, "ヘッダー")
+    if not isinstance(header, dict):
+        _die(f"ヘッダー JSON のトップレベルはオブジェクトである必要があります: {header_url}")
+    data_ref = data_url_override or str(header.get("data_url") or "").strip()
+    if not data_ref:
+        _die(f"データ JSON の URL が取得できません: {header_url}")
+    data_url = data_ref if re.match(r"^https?://", data_ref, re.IGNORECASE) else urljoin(header_url, data_ref)
+    data = fetch_json(data_url, "データ")
+    if not isinstance(data, list):
+        _die(f"データ JSON のトップレベルは配列である必要があります: {data_url}")
+    return header, data
 
 
 def _merge_course_parts(parts: list[Any]) -> Any:
@@ -128,51 +143,6 @@ def _merge_course_parts(parts: list[Any]) -> Any:
         else:
             merged.append(p)
     return merged if merged else None
-
-
-def _row_dedupe_key(row: Mapping[str, Any]) -> str | None:
-    """譜面の重複除去キー。beatoraja は md5 で同一譜面を扱うため、md5 があれば常に md5 を使う。"""
-    md5 = row.get("md5")
-    if md5:
-        m = str(md5).strip().lower()
-        if re.fullmatch(r"[0-9a-f]{32}", m):
-            return "md5:" + m
-    sha = row.get("sha256")
-    if sha:
-        s = str(sha).strip().lower()
-        if re.fullmatch(r"[0-9a-f]{64}", s):
-            return "sha256:" + s
-    return None
-
-
-def _custom_level_numeric(row: Mapping[str, Any], custom_level_field: str) -> float | None:
-    return level_to_float(row.get(custom_level_field))
-
-
-def _should_replace_merged_row_by_custom_level(
-    prev: Mapping[str, Any],
-    new_row: Mapping[str, Any],
-    custom_level_field: str,
-) -> bool:
-    prev_cl = _custom_level_numeric(prev, custom_level_field)
-    new_cl = _custom_level_numeric(new_row, custom_level_field)
-    if new_cl is None:
-        return False
-    if prev_cl is None:
-        return True
-    return new_cl > prev_cl
-
-
-def _replace_merged_row_keep_source_metadata(
-    prev: MutableMapping[str, Any],
-    new_row: Mapping[str, Any],
-) -> None:
-    names = list(prev.get("source_table_names") or [])
-    shorts = list(prev.get("source_table_short_names") or [])
-    prev.clear()
-    prev.update(dict(new_row))
-    prev["source_table_names"] = names
-    prev["source_table_short_names"] = shorts
 
 
 def _query_allowed_hashes(db_path: str, sql_where: str) -> tuple[set[str], set[str]]:
@@ -213,14 +183,8 @@ def _chart_row_allowed(row: Mapping[str, Any], md5s: set[str], sha256s: set[str]
     return False
 
 
-def _filter_data_array(data: Any, md5s: set[str], sha256s: set[str]) -> list[Any]:
-    if not isinstance(data, list):
-        _die("データ JSON のトップレベルは配列である必要があります。")
-    out: list[Any] = []
-    for row in data:
-        if isinstance(row, dict) and _chart_row_allowed(row, md5s, sha256s):
-            out.append(row)
-    return out
+def _filter_data_array(data: list[Any], md5s: set[str], sha256s: set[str]) -> list[dict[str, Any]]:
+    return [row for row in data if isinstance(row, dict) and _chart_row_allowed(row, md5s, sha256s)]
 
 
 def _filter_course_object(
@@ -235,40 +199,6 @@ def _filter_course_object(
     new_obj = dict(obj)
     new_obj["charts"] = kept
     return new_obj
-
-
-def _row_level_lookup_keys(raw_lvl: Any) -> list[str]:
-    return level_to_lookup_keys(raw_lvl)
-
-
-def _apply_custom_level(
-    row: MutableMapping[str, Any],
-    source_idx: int,
-    maps_list: Sequence[Mapping[str, Any]],
-    cfg: Mapping[str, Any],
-) -> None:
-    if source_idx < 0 or source_idx >= len(maps_list):
-        return
-    m = dict(maps_list[source_idx]) if maps_list[source_idx] else {}
-    if not m:
-        return
-
-    out_key = str(cfg.get("custom_level_field") or "custom_level").strip() or "custom_level"
-    src_key = str(cfg.get("custom_level_source_key") or "level").strip() or "level"
-    validate_json_field_name(out_key, "custom_level_field")
-    validate_json_field_name(src_key, "custom_level_source_key")
-
-    raw_lvl = row.get(src_key)
-    for lk in _row_level_lookup_keys(raw_lvl):
-        if lk in m:
-            row[out_key] = m[lk]
-            return
-
-    fallback = str(cfg.get("custom_level_unmapped") or "omit").strip().lower()
-    if fallback in ("source", "original"):
-        row[out_key] = raw_lvl
-    elif fallback == "null":
-        row[out_key] = None
 
 
 def _filter_course_structure(course: Any, md5s: set[str], sha256s: set[str]) -> Any:
@@ -336,7 +266,6 @@ def _write_outputs(
     sql_where: str,
     use_relative_data_url: bool,
     site_base: str,
-    header_urls_cfg: list[str],
     in_ci: bool = False,
 ) -> None:
     out_dir = cfg.get("output_dir", "docs/table")
@@ -441,7 +370,7 @@ def _resolve_config_pipeline(
     in_ci: bool = False,
     env_site_base_url: str = "",
     env_allow_missing_songdata: bool = False,
-) -> dict[str, Any] | None:
+) -> dict[str, Any]:
     if not os.path.isfile(cfg_path):
         print(f"設定ファイルが無いためスキップします: {cfg_path}", file=sys.stderr)
         raise SystemExit(0)
@@ -461,7 +390,6 @@ def _resolve_config_pipeline(
         raise SystemExit(0)
 
     resolved_json_urls = [_resolve_bmstable_header_url(u) for u in header_urls_cfg]
-    multi_source = len(resolved_json_urls) > 1
     uses_source_tables_objects = uses_explicit_source_table_objects(cfg)
     level_maps = effective_custom_level_maps(cfg)
     n_src = len(resolved_json_urls)
@@ -565,12 +493,12 @@ def _resolve_config_pipeline(
 
     return {
         "cfg": cfg,
-        "header_urls_cfg": header_urls_cfg,
-        "resolved_json_urls": resolved_json_urls,
-        "disp_cfg": disp_cfg,
-        "short_cfg": short_cfg,
-        "level_maps": level_maps,
-        "multi_source": multi_source,
+        "sources": [
+            SourceTable(i, register, header, display, short, mapping)
+            for i, (register, header, display, short, mapping) in enumerate(
+                zip(header_urls_cfg, resolved_json_urls, disp_cfg, short_cfg, level_maps, strict=True), start=1
+            )
+        ],
         "use_relative_data_url": use_relative_data_url,
         "site_base": site_base,
         "songdata": songdata,
@@ -600,25 +528,18 @@ def main() -> None:
     md5s, sha256s = _query_allowed_hashes(ctx["songdata"], ctx["sql_where"])
     print(f"許可ハッシュ数: md5={len(md5s)}, sha256={len(sha256s)} (WHERE {ctx['sql_where']!r})")
 
-    resolved_json_urls = ctx["resolved_json_urls"]
-    disp_cfg = ctx["disp_cfg"]
-    short_cfg = ctx["short_cfg"]
-    header_urls_cfg = ctx["header_urls_cfg"]
-    level_maps = ctx["level_maps"]
-    multi_source = ctx["multi_source"]
-
-    merged_rows: list[dict[str, Any]] = []
-    pre_dedup_rows: list[dict[str, Any]] = []
-    row_by_key: dict[str, dict[str, Any]] = {}
+    sources: list[SourceTable] = ctx["sources"]
+    merged = MergedCharts()
     base_header: dict[str, Any] | None = None
     course_parts: list[Any] = []
     total_in = 0
     total_filtered = 0
     level_field = str(cfg.get("custom_level_source_key") or "level").strip() or "level"
-    cl_field = str(cfg.get("custom_level_field") or "custom_level").strip() or "custom_level"
     per_source_level_stats: list[dict[str, Any]] = []
 
-    if (cfg.get("source_data_url") or "").strip() and multi_source:
+    data_url_override = (cfg.get("source_data_url") or "").strip()
+    if data_url_override and len(sources) > 1:
+        data_url_override = ""
         print(
             "警告: 複数ヘッダー指定時は各ヘッダーの data_url を使います（source_data_url は無視）。",
             file=sys.stderr,
@@ -628,131 +549,33 @@ def main() -> None:
     fetch_retries = int(cfg.get("http_fetch_retries") or 3)
     fetch_backoff = float(cfg.get("http_fetch_backoff_seconds") or 2.0)
 
-    for idx, header_json_url in enumerate(resolved_json_urls):
-        raw_header = fetch_bytes(
-            header_json_url,
+    for source in sources:
+        header_obj, data = _fetch_source_table(
+            source.header_url,
+            data_url_override,
             timeout=fetch_timeout,
             retries=fetch_retries,
             backoff_seconds=fetch_backoff,
         )
-        header_obj = _json_from_http_body(raw_header, kind="ヘッダー", url=header_json_url)
-        if not isinstance(header_obj, dict):
-            _die(f"ヘッダー JSON のトップレベルはオブジェクトである必要があります: {header_json_url}")
-
-        ov_disp = disp_cfg[idx] if idx < len(disp_cfg) else ""
-        display_name = ov_disp if ov_disp else _header_display_name(header_obj, idx)
-        short_label = short_cfg[idx] if idx < len(short_cfg) else ""
-
         if base_header is None:
             base_header = dict(header_obj)
+        display_name = source.display_name or _header_display_name(header_obj, source.index)
+        filtered = _filter_data_array(data, md5s, sha256s)
+        total_in += len(data)
+        total_filtered += len(filtered)
+        print(f"[{source.index}/{len(sources)}] {source.header_url} データ: {len(data)} -> {len(filtered)}")
 
-        if (cfg.get("source_data_url") or "").strip() and not multi_source:
-            data_url_raw = str(cfg.get("source_data_url") or "").strip()
-        else:
-            data_url_raw = str(header_obj.get("data_url") or "").strip()
-        if not data_url_raw:
-            _die(f"データ JSON の URL が取得できません: {header_json_url}")
-
-        if re.match(r"^https?://", data_url_raw, re.IGNORECASE):
-            data_url = data_url_raw
-        else:
-            data_url = urljoin(header_json_url, data_url_raw)
-
-        raw_data = fetch_bytes(data_url, timeout=fetch_timeout, retries=fetch_retries, backoff_seconds=fetch_backoff)
-        data_obj = _json_from_http_body(raw_data, kind="データ", url=data_url)
-        if not isinstance(data_obj, list):
-            _die(f"データ JSON のトップレベルは配列である必要があります: {data_url}")
-        filtered_part = _filter_data_array(data_obj, md5s, sha256s)
-        total_in += len(data_obj)
-        total_filtered += len(filtered_part)
-        print(
-            f"[{idx + 1}/{len(resolved_json_urls)}] {header_json_url} データ: {len(data_obj)} -> {len(filtered_part)}"
-        )
-
-        by_level: dict[str, int] = {}
-        for row in filtered_part:
-            if not isinstance(row, dict):
-                continue
-            b = level_bucket_for_stats(row.get(level_field))
-            by_level[b] = by_level.get(b, 0) + 1
-        by_level_all: dict[str, int] = {}
-        for row in data_obj:
-            if not isinstance(row, dict):
-                continue
-            b = level_bucket_for_stats(row.get(level_field))
-            by_level_all[b] = by_level_all.get(b, 0) + 1
-        total_all = sum(by_level_all.values())
-
-        sorted_level_keys = sort_level_stat_keys(list(by_level.keys()))
-        by_level_ordered = {k: by_level[k] for k in sorted_level_keys}
-        sorted_all_keys = sort_level_stat_keys(list(by_level_all.keys()))
-        by_level_all_ordered = {k: by_level_all[k] for k in sorted_all_keys}
-        level_rows = merge_level_compare_rows(by_level, by_level_all)
         per_source_level_stats.append(
-            {
-                "index": idx + 1,
-                "display_name": display_name,
-                "short_name": short_label,
-                "total_filtered": len(filtered_part),
-                "total_all": total_all,
-                "by_level": by_level_ordered,
-                "by_level_all": by_level_all_ordered,
-                "level_rows": level_rows,
-            }
+            build_source_level_stats(
+                data,
+                filtered,
+                level_field=level_field,
+                index=source.index,
+                display_name=display_name,
+                short_name=source.short_name,
+            )
         )
-
-        page_or_cfg_url = header_urls_cfg[idx] if idx < len(header_urls_cfg) else ""
-
-        for row in filtered_part:
-            if not isinstance(row, dict):
-                continue
-            dk = _row_dedupe_key(row)
-            new_row = dict(row)
-            _apply_custom_level(new_row, idx, level_maps, cfg)
-
-            pre_row = dict(new_row)
-            pre_row["source_table_index"] = idx + 1
-            pre_row["source_table_names"] = [display_name]
-            pre_row["source_table_short_names"] = [short_label] if short_label else []
-            pre_dedup_rows.append(pre_row)
-
-            if dk is None:
-                new_row["source_table_index"] = idx + 1
-                new_row["source_table_names"] = [display_name]
-                new_row["source_table_short_names"] = [short_label] if short_label else []
-                if page_or_cfg_url:
-                    new_row["source_table_register_url"] = page_or_cfg_url
-                new_row["source_header_json_url"] = header_json_url
-                merged_rows.append(new_row)
-                continue
-
-            if dk in row_by_key:
-                prev = row_by_key[dk]
-                names = prev.get("source_table_names")
-                if not isinstance(names, list):
-                    names = []
-                    prev["source_table_names"] = names
-                if display_name not in names:
-                    names.append(display_name)
-                shorts = prev.get("source_table_short_names")
-                if not isinstance(shorts, list):
-                    shorts = []
-                    prev["source_table_short_names"] = shorts
-                if short_label and short_label not in shorts:
-                    shorts.append(short_label)
-                if _should_replace_merged_row_by_custom_level(prev, new_row, cl_field):
-                    _replace_merged_row_keep_source_metadata(prev, new_row)
-                continue
-
-            new_row["source_table_index"] = idx + 1
-            new_row["source_table_names"] = [display_name]
-            new_row["source_table_short_names"] = [short_label] if short_label else []
-            if page_or_cfg_url:
-                new_row["source_table_register_url"] = page_or_cfg_url
-            new_row["source_header_json_url"] = header_json_url
-            row_by_key[dk] = new_row
-            merged_rows.append(new_row)
-
+        merged.add_source(filtered, source, display_name, cfg)
         if "course" in header_obj:
             course_parts.append(_filter_course_structure(header_obj["course"], md5s, sha256s))
 
@@ -766,23 +589,21 @@ def main() -> None:
     else:
         new_header.pop("course", None)
 
-    filtered_data = merged_rows
     print(
         f"データ行（全ソース合算・重複除去後）: 入力 {total_in} 行、",
-        f"条件通過 {total_filtered}、ユニーク {len(filtered_data)}",
+        f"条件通過 {total_filtered}、ユニーク {len(merged.rows)}",
     )
 
     _write_outputs(
         cfg,
-        filtered_data=filtered_data,
-        pre_dedup_rows=pre_dedup_rows,
+        filtered_data=merged.rows,
+        pre_dedup_rows=merged.before_dedup,
         new_header=new_header,
         per_source_level_stats=per_source_level_stats,
         level_field=level_field,
         sql_where=ctx["sql_where"],
         use_relative_data_url=ctx["use_relative_data_url"],
         site_base=ctx["site_base"],
-        header_urls_cfg=ctx["header_urls_cfg"],
         in_ci=in_ci,
     )
 

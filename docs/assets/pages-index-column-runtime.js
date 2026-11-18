@@ -213,9 +213,79 @@
     return runtime.column_labels[k] || String(k);
   }
 
+  function splitLeadingMainTrailTableKeys(vTKeys, runtime) {
+    var leadOrder = Array.isArray(runtime.leading_table_columns) ? runtime.leading_table_columns : [];
+    var leadSet = new Set(leadOrder);
+    var lead = [];
+    for (var li = 0; li < leadOrder.length; li++) {
+      var lk = leadOrder[li];
+      if (vTKeys.indexOf(lk) >= 0) lead.push(lk);
+    }
+    var trailOrder = Array.isArray(runtime.trailing_table_columns) ? runtime.trailing_table_columns : [];
+    var trailSet = new Set(trailOrder);
+    var trail = trailOrder.filter(function (k) {
+      return vTKeys.indexOf(k) >= 0 && !leadSet.has(k);
+    });
+    var main = [];
+    for (var si = 0; si < vTKeys.length; si++) {
+      var k2 = vTKeys[si];
+      if (leadSet.has(k2)) continue;
+      if (trailSet.has(k2)) continue;
+      main.push(k2);
+    }
+    return { lead: lead, main: main, trail: trail };
+  }
+
+  function restoreColumnVisibility(params, tableVisibility, dbVisibility) {
+    function restore(name, visibility) {
+      if (!params.has(name)) return;
+      var selected = new Set(params.get(name).split(",").map(function (key) { return key.trim(); }).filter(Boolean));
+      Object.keys(visibility).forEach(function (key) {
+        visibility[key] = selected.has(key);
+      });
+    }
+    restore("tcols", tableVisibility);
+    restore("dcols", dbVisibility);
+  }
+
+  function buildColumnGroups(tableKeys, dbKeys, runtime, showIr, showChart) {
+    var parts = splitLeadingMainTrailTableKeys(tableKeys, runtime);
+    var labels = runtime.group_labels;
+    function tableColumn(key) {
+      return { kind: "table", key: key, widthKey: "t:" + key, title: tableColTitle(key, runtime) };
+    }
+    var main = parts.main.map(tableColumn);
+    var db = dbKeys.map(function (key) {
+      return { kind: "db", key: key, widthKey: "d:" + key, title: tableColTitle(key, runtime) };
+    });
+    if (!main.length) main.push({ kind: "empty", widthKey: "t:_empty", title: "（表データなし）" });
+    if (!db.length) db.push({ kind: "empty", widthKey: "d:_empty", title: "（DB列なし）" });
+
+    var ir = showIr ? runtime.ir_subcolumns.map(function (col, index) {
+      return {
+        kind: "ir", config: col, widthKey: String(col.colgroup_key || "ir:" + index),
+        title: col.header || col.colgroup_key || "—"
+      };
+    }) : [];
+    var chart = runtime.chart_column;
+    return [
+      { className: "group-lead", title: labels.leading, columns: parts.lead.map(tableColumn) },
+      { className: "group-t", title: labels.table, columns: main },
+      { className: "group-d", title: labels.db, columns: db },
+      { className: "group-ir", title: labels.ir, columns: ir },
+      { className: "group-chart", title: labels.chart, columns: showChart ? [
+        { kind: "chart", widthKey: String(chart.colgroup_key || "chart"), title: chart.header || "Chart" }
+      ] : [] },
+      { className: "group-trail", title: labels.trailing, columns: parts.trail.map(tableColumn) }
+    ].filter(function (group) { return group.columns.length > 0; });
+  }
+
   global.KOriginalPagesIndex = {
     DEFAULT_INDEX_TABLE: DEFAULT_INDEX_TABLE,
     mergeIndexTable: mergeIndexTable,
+    buildColumnGroups: buildColumnGroups,
+    restoreColumnVisibility: restoreColumnVisibility,
+    splitLeadingMainTrailTableKeys: splitLeadingMainTrailTableKeys,
     isTableClampKey: isTableClampKey,
     tableColTitle: tableColTitle,
     dbColTitle: tableColTitle

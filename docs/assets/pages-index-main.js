@@ -101,29 +101,6 @@
     return pri;
   }
 
-  function splitLeadingMainTrailTableKeys(vTKeys, runtime) {
-    var leadOrder = Array.isArray(runtime.leading_table_columns) ? runtime.leading_table_columns : [];
-    var leadSet = new Set(leadOrder);
-    var lead = [];
-    for (var li = 0; li < leadOrder.length; li++) {
-      var lk = leadOrder[li];
-      if (vTKeys.indexOf(lk) >= 0) lead.push(lk);
-    }
-    var trailOrder = Array.isArray(runtime.trailing_table_columns) ? runtime.trailing_table_columns : [];
-    var trailSet = new Set(trailOrder);
-    var trail = trailOrder.filter(function (k) {
-      return vTKeys.indexOf(k) >= 0 && !leadSet.has(k);
-    });
-    var main = [];
-    for (var si = 0; si < vTKeys.length; si++) {
-      var k2 = vTKeys[si];
-      if (leadSet.has(k2)) continue;
-      if (trailSet.has(k2)) continue;
-      main.push(k2);
-    }
-    return { lead: lead, main: main, trail: trail };
-  }
-
   function collectAllKeys(rows, key, runtime) {
     var s = {};
     for (var i = 0; i < rows.length; i++) {
@@ -153,32 +130,14 @@
     return String(tpl || "").split("{value}").join(value);
   }
 
-  function irCellsHtml(table, runtime) {
-    var md5 = table && table.md5 != null ? String(table.md5).trim().toLowerCase() : "";
-    var sha = table && table.sha256 != null ? String(table.sha256).trim().toLowerCase() : "";
-    var md5ok = /^[0-9a-f]{32}$/.test(md5);
-    var shaok = /^[0-9a-f]{64}$/.test(sha);
-    var html = "";
-    var cols = runtime.ir_subcolumns || [];
-    for (var i = 0; i < cols.length; i++) {
-      var col = cols[i];
-      var hk = col.hash_kind;
-      var ok = hk === "md5" ? md5ok : hk === "sha256" ? shaok : false;
-      var val = hk === "md5" ? md5 : sha;
-      var label = col.header || col.link_label || "—";
-      if (ok && col.href_template) {
-        var href = applyHrefTemplate(col.href_template, val);
-        html +=
-          '<td class="ir-cell"><a href="' +
-          esc(href) +
-          '" rel="noopener noreferrer">' +
-          esc(label) +
-          "</a></td>";
-      } else {
-        html += '<td class="empty">—</td>';
-      }
-    }
-    return html;
+  function irCellHtml(table, col) {
+    var hash = String(table[col.hash_kind] || "").trim().toLowerCase();
+    var valid = (col.hash_kind === "md5" && /^[0-9a-f]{32}$/.test(hash)) ||
+      (col.hash_kind === "sha256" && /^[0-9a-f]{64}$/.test(hash));
+    if (!valid || !col.href_template) return '<td class="empty">—</td>';
+    var href = applyHrefTemplate(col.href_template, hash);
+    var label = col.header || col.link_label || "—";
+    return '<td class="ir-cell"><a href="' + esc(href) + '" rel="noopener noreferrer">' + esc(label) + "</a></td>";
   }
 
   function chartCellHtml(table, runtime) {
@@ -398,48 +357,18 @@
         if (_cw) colWidths = JSON.parse(_cw) || {};
       } catch (_e0) {}
 
-      function colKeysList(vTKeys, vDKeys) {
-        var sp = splitLeadingMainTrailTableKeys(vTKeys, runtime);
-        var vTLead = sp.lead;
-        var vTMain = sp.main;
-        var vTTrail = sp.trail;
-        var keys = [];
-        var ti;
-        for (ti = 0; ti < vTLead.length; ti++) keys.push("t:" + vTLead[ti]);
-        if (vTMain.length) {
-          for (ti = 0; ti < vTMain.length; ti++) keys.push("t:" + vTMain[ti]);
-        } else if (!vTLead.length) keys.push("t:_empty");
-        if (vDKeys.length) {
-          for (ti = 0; ti < vDKeys.length; ti++) keys.push("d:" + vDKeys[ti]);
-        } else keys.push("d:_empty");
-        var irs = runtime.ir_subcolumns || [];
-        if (visIr) {
-          for (var ii = 0; ii < irs.length; ii++) {
-            if (irs[ii].colgroup_key) keys.push(String(irs[ii].colgroup_key));
-          }
-        }
-        if (visChart) {
-          if (runtime.chart_column && runtime.chart_column.colgroup_key) {
-            keys.push(String(runtime.chart_column.colgroup_key));
-          } else {
-            keys.push("chart");
-          }
-        }
-        for (ti = 0; ti < vTTrail.length; ti++) keys.push("t:" + vTTrail[ti]);
-        return keys;
-      }
+      var visibleColumns = [];
       function persistColWidths() {
         try {
           localStorage.setItem("k-original-col-widths-v2", JSON.stringify(colWidths));
         } catch (_e1) {}
       }
-      function rebuildColgroup(vTKeys, vDKeys) {
+      function rebuildColgroup() {
         var cg = document.getElementById("tbl-colgroup");
         if (!cg) return;
         cg.innerHTML = "";
-        var keys = colKeysList(vTKeys, vDKeys);
-        for (var ci = 0; ci < keys.length; ci++) {
-          var ck = keys[ci];
+        for (var ci = 0; ci < visibleColumns.length; ci++) {
+          var ck = visibleColumns[ci].widthKey;
           var col = document.createElement("col");
           var sw = colWidths[ck];
           if (sw) col.style.width = sw;
@@ -462,12 +391,11 @@
           cg.appendChild(col);
         }
       }
-      function initColResize(trh2, vTKeys, vDKeys) {
+      function initColResize(trh2) {
         var cg = document.getElementById("tbl-colgroup");
         if (!cg || !trh2) return;
-        var keys = colKeysList(vTKeys, vDKeys);
         var ths = trh2.querySelectorAll("th");
-        if (ths.length !== keys.length || cg.children.length !== keys.length) return;
+        if (ths.length !== visibleColumns.length || cg.children.length !== visibleColumns.length) return;
         for (var hi = 0; hi < ths.length; hi++) {
           (function (idx) {
             var th = ths[idx];
@@ -491,7 +419,7 @@
               function up() {
                 document.removeEventListener("mousemove", move);
                 document.removeEventListener("mouseup", up);
-                colWidths[keys[idx]] = colEl.style.width;
+                colWidths[colEl.getAttribute("data-col-key")] = colEl.style.width;
                 persistColWidths();
                 document.body.style.cursor = "";
                 document.body.classList.remove("col-resizing");
@@ -792,109 +720,33 @@
         });
       }
 
-      function rebuildThead(vTKeys, vDKeys) {
-        var sp = splitLeadingMainTrailTableKeys(vTKeys, runtime);
-        var vTLead = sp.lead;
-        var vTMain = sp.main;
-        var vTTrail = sp.trail;
-        var irCols = runtime.ir_subcolumns || [];
-        var gl = runtime.group_labels || {};
+      function rebuildColumns() {
+        var groups = PI.buildColumnGroups(
+          visibleKeys(allTKeys, visT), visibleKeys(allDKeys, visD), runtime, visIr, visChart
+        );
         thead.innerHTML = "";
-        var trh1 = document.createElement("tr");
-        if (vTLead.length) {
-          var thL = document.createElement("th");
-          thL.colSpan = Math.max(1, vTLead.length);
-          thL.className = "group-lead";
-          thL.textContent = gl.leading;
-          trh1.appendChild(thL);
-        }
-        var thT = document.createElement("th");
-        thT.colSpan = Math.max(1, vTMain.length);
-        thT.className = "group-t";
-        thT.textContent = gl.table;
-        trh1.appendChild(thT);
-        var thD = document.createElement("th");
-        thD.colSpan = Math.max(1, vDKeys.length);
-        thD.className = "group-d";
-        thD.textContent = gl.db;
-        trh1.appendChild(thD);
-        if (visIr && irCols.length) {
-          var thIr = document.createElement("th");
-          thIr.colSpan = Math.max(1, irCols.length);
-          thIr.className = "group-ir";
-          thIr.textContent = gl.ir;
-          trh1.appendChild(thIr);
-        }
-        if (visChart) {
-          var thChart = document.createElement("th");
-          thChart.colSpan = 1;
-          thChart.className = "group-chart";
-          thChart.textContent = gl.chart;
-          trh1.appendChild(thChart);
-        }
-        if (vTTrail.length) {
-          var thTr = document.createElement("th");
-          thTr.colSpan = Math.max(1, vTTrail.length);
-          thTr.className = "group-trail";
-          thTr.textContent = gl.trailing;
-          trh1.appendChild(thTr);
-        }
-        thead.appendChild(trh1);
-
-        var trh2 = document.createElement("tr");
-        vTLead.forEach(function (k) {
-          var thL2 = document.createElement("th");
-          thL2.className = "group-lead" + (PI.isTableClampKey(k, runtime) ? " cell-max" : "");
-          thL2.textContent = PI.tableColTitle(k, runtime);
-          trh2.appendChild(thL2);
-        });
-        vTMain.forEach(function (k) {
-          var th = document.createElement("th");
-          th.className = "group-t" + (PI.isTableClampKey(k, runtime) ? " cell-max" : "");
-          th.textContent = PI.tableColTitle(k, runtime);
-          trh2.appendChild(th);
-        });
-        if (!vTMain.length) {
-          var th0 = document.createElement("th");
-          th0.className = "group-t";
-          th0.textContent = "（表データなし）";
-          trh2.appendChild(th0);
-        }
-        vDKeys.forEach(function (k) {
-          var th = document.createElement("th");
-          th.className = "group-d";
-          th.textContent = PI.dbColTitle(k, runtime);
-          trh2.appendChild(th);
-        });
-        if (!vDKeys.length) {
-          var th1 = document.createElement("th");
-          th1.className = "group-d";
-          th1.textContent = "（DB列なし）";
-          trh2.appendChild(th1);
-        }
-        if (visIr) {
-          irCols.forEach(function (col) {
-            var thi = document.createElement("th");
-            thi.className = "group-ir";
-            thi.textContent = col.header || col.colgroup_key || "—";
-            trh2.appendChild(thi);
+        var groupRow = thead.insertRow();
+        var titleRow = thead.insertRow();
+        visibleColumns = [];
+        groups.forEach(function (group) {
+          var heading = document.createElement("th");
+          heading.colSpan = group.columns.length;
+          heading.className = group.className;
+          heading.textContent = group.title;
+          groupRow.appendChild(heading);
+          group.columns.forEach(function (column) {
+            var th = document.createElement("th");
+            th.className = group.className;
+            if (column.kind === "table" && group.className !== "group-trail" && PI.isTableClampKey(column.key, runtime)) {
+              th.classList.add("cell-max");
+            }
+            th.textContent = column.title;
+            titleRow.appendChild(th);
+            visibleColumns.push(column);
           });
-        }
-        if (visChart) {
-          var thChart2 = document.createElement("th");
-          thChart2.className = "group-chart";
-          thChart2.textContent = (runtime.chart_column && runtime.chart_column.header) || "Chart";
-          trh2.appendChild(thChart2);
-        }
-        vTTrail.forEach(function (k) {
-          var th3 = document.createElement("th");
-          th3.className = "group-trail";
-          th3.textContent = PI.tableColTitle(k, runtime);
-          trh2.appendChild(th3);
         });
-        thead.appendChild(trh2);
-        rebuildColgroup(vTKeys, vDKeys);
-        initColResize(trh2, vTKeys, vDKeys);
+        rebuildColgroup();
+        initColResize(titleRow);
       }
 
       function buildColPicker() {
@@ -917,9 +769,7 @@
             inp.addEventListener("change", function () {
               vis[k] = inp.checked;
               currentPage = 1;
-              var vT = visibleKeys(allTKeys, visT);
-              var vD = visibleKeys(allDKeys, visD);
-              rebuildThead(vT, vD);
+              rebuildColumns();
               refresh();
             });
             lab.appendChild(inp);
@@ -932,7 +782,7 @@
           wrap.appendChild(picks);
           colbarInner.appendChild(wrap);
         }
-        var tsp = splitLeadingMainTrailTableKeys(allTKeys, runtime);
+        var tsp = PI.splitLeadingMainTrailTableKeys(allTKeys, runtime);
         var glPick = runtime.group_labels || {};
         if (tsp.lead.length) {
           addGroup(glPick.leading, "lead", tsp.lead, visT, "table");
@@ -961,9 +811,7 @@
           inp.addEventListener("change", function () {
             set(inp.checked);
             currentPage = 1;
-            var vT = visibleKeys(allTKeys, visT);
-            var vD = visibleKeys(allDKeys, visD);
-            rebuildThead(vT, vD);
+            rebuildColumns();
             refresh();
           });
           lab.appendChild(inp);
@@ -1125,28 +973,7 @@
             if (ck) inp.checked = !!customLevelFilterState[ck];
           });
         }
-        var tcols = p.get("tcols");
-        if (tcols && tcols.trim()) {
-          var setT = {};
-          tcols.split(",").forEach(function (x) {
-            var k = String(x || "").trim();
-            if (k) setT[k] = true;
-          });
-          allTKeys.forEach(function (k) {
-            visT[k] = !!setT[k];
-          });
-        }
-        var dcols = p.get("dcols");
-        if (dcols && dcols.trim()) {
-          var setD = {};
-          dcols.split(",").forEach(function (x) {
-            var k2 = String(x || "").trim();
-            if (k2) setD[k2] = true;
-          });
-          allDKeys.forEach(function (k) {
-            visD[k] = !!setD[k];
-          });
-        }
+        PI.restoreColumnVisibility(p, visT, visD);
         if (p.has("ir")) {
           var irv = (p.get("ir") || "").toLowerCase();
           if (irv === "0" || irv === "false") visIr = false;
@@ -1174,40 +1001,27 @@
       applyUrlState();
       syncPageSizeSelect();
 
+      function columnCellHtml(column, table, db) {
+        if (column.kind === "empty") return '<td class="empty">—</td>';
+        if (column.kind === "ir") return irCellHtml(table, column.config);
+        if (column.kind === "chart") return chartCellHtml(table, runtime);
+        var key = column.key;
+        if (column.kind === "db") return cellHtml(dbFieldRaw(db, key), "db", key, runtime);
+        var val = table[key];
+        if (key === "source_table_short_names" && Array.isArray(val) && table.level != null && table.level !== "") {
+          val = val.map(function (short) { return short + table.level; });
+        }
+        return cellHtml(val, "table", key, runtime);
+      }
+
       function render(list) {
-        var vTKeys = visibleKeys(allTKeys, visT);
-        var vDKeys = visibleKeys(allDKeys, visD);
-        var sp = splitLeadingMainTrailTableKeys(vTKeys, runtime);
-        var vTLead = sp.lead;
-        var vTMain = sp.main;
-        var vTTrail = sp.trail;
         tbody.innerHTML = "";
-        list.forEach(function (r) {
+        list.forEach(function (row) {
           var tr = document.createElement("tr");
-          var t = r.table || {};
-          var d = r.db || {};
-          function _tv(k) {
-            var val = t[k];
-            if (k === "source_table_short_names" && Array.isArray(val) && t.level != null && t.level !== "") {
-              return val.map(function (s) { return s + t.level; });
-            }
-            return val;
-          }
-          vTLead.forEach(function (k) {
-            tr.insertAdjacentHTML("beforeend", cellHtml(_tv(k), "table", k, runtime));
-          });
-          vTMain.forEach(function (k) {
-            tr.insertAdjacentHTML("beforeend", cellHtml(_tv(k), "table", k, runtime));
-          });
-          if (!vTMain.length) tr.insertAdjacentHTML("beforeend", '<td class="empty">—</td>');
-          vDKeys.forEach(function (k) {
-            tr.insertAdjacentHTML("beforeend", cellHtml(dbFieldRaw(d, k), "db", k, runtime));
-          });
-          if (!vDKeys.length) tr.insertAdjacentHTML("beforeend", '<td class="empty">—</td>');
-          if (visIr) tr.insertAdjacentHTML("beforeend", irCellsHtml(t, runtime));
-          if (visChart) tr.insertAdjacentHTML("beforeend", chartCellHtml(t, runtime));
-          vTTrail.forEach(function (k) {
-            tr.insertAdjacentHTML("beforeend", cellHtml(_tv(k), "table", k, runtime));
+          var table = row.table || {};
+          var db = row.db || {};
+          visibleColumns.forEach(function (column) {
+            tr.insertAdjacentHTML("beforeend", columnCellHtml(column, table, db));
           });
           tbody.appendChild(tr);
         });
@@ -1399,7 +1213,7 @@
       }
 
       buildColPicker();
-      rebuildThead(visibleKeys(allTKeys, visT), visibleKeys(allDKeys, visD));
+      rebuildColumns();
       colbarEl.hidden = false;
 
       refresh();

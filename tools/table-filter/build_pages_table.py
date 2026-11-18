@@ -28,22 +28,7 @@ def _norm_hash(s: Any) -> str:
     return str(s or "").strip().lower()
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description="filtered_data と songdata.db を突合し browser_rows.json を出力")
-    ap.add_argument(
-        "--config", default=os.environ.get("FILTER_CONFIG", DEFAULT_CONFIG), help="filter_config.json のパス"
-    )
-    args = ap.parse_args()
-    cfg_path = args.config
-    default_out = os.path.join("docs", "table", "browser_rows.json")
-
-    if not os.path.isfile(cfg_path):
-        print(f"設定が無いためスキップ: {cfg_path}", file=sys.stderr)
-        save_json(default_out, {"meta": {"reason": "設定ファイルなし"}, "rows": []})
-        return
-
-    cfg = load_resolved_filter_config(cfg_path)
-    out_dir = cfg.get("output_dir", "docs/table")
+def _load_table_rows(cfg: dict[str, Any], out_dir: str) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     data_name = cfg.get("output_data_filename", "filtered_data.json")
     enriched_name = (
         str(cfg.get("output_data_enriched_filename") or "filtered_data_enriched.json").strip()
@@ -52,19 +37,25 @@ def main() -> None:
     enriched_path = os.path.join(out_dir, enriched_name)
     default_data_path = os.path.join(out_dir, data_name)
     if os.path.isfile(enriched_path):
-        filtered_path = enriched_path
-        data_source_note = enriched_name
+        path, name = enriched_path, enriched_name
     elif os.path.isfile(default_data_path):
-        filtered_path = default_data_path
-        data_source_note = data_name
+        path, name = default_data_path, data_name
     else:
-        filtered_path = default_data_path
-        data_source_note = data_name
+        print(
+            f"filtered_data が無いため空の browser_rows を出力: {enriched_path} / {default_data_path}", file=sys.stderr
+        )
+        return [], {
+            "reason": "filtered_data.json が無い（フィルタ未実行またはスキップ）",
+            "filtered_path_candidates": [enriched_path, default_data_path],
+        }
+    rows = load_json(path)
+    if not isinstance(rows, list):
+        print("filtered_data のトップレベルが配列ではありません。", file=sys.stderr)
+        return [], {"reason": "invalid filtered_data"}
+    return [row for row in rows if isinstance(row, dict)], {"table_rows_source_file": name}
 
-    songdata_path = cfg.get("songdata_db", "songdata.db")
-    browser_name = cfg.get("browser_rows_filename", "browser_rows.json")
-    browser_path = os.path.join(out_dir, browser_name)
 
+def _load_pages_ui(cfg: dict[str, Any]) -> tuple[str, dict[str, Any]]:
     pages_ui_cfg_rel = str(cfg.get("pages_ui_config_path") or "").strip() or "docs/table/pages_ui_config.json"
     pages_ui_cfg_path = pages_ui_cfg_rel
     if not os.path.isabs(pages_ui_cfg_path):
@@ -75,47 +66,13 @@ def main() -> None:
             pages_ui = load_pages_ui_config(pages_ui_cfg_path)
         except (OSError, json.JSONDecodeError, UnicodeDecodeError) as e:
             print(f"警告: pages_ui_config の読み込み失敗（無視）: {pages_ui_cfg_path}: {e}", file=sys.stderr)
+    return pages_ui_cfg_rel, pages_ui
 
-    if not os.path.isfile(filtered_path):
-        print(
-            f"filtered_data が無いため空の browser_rows を出力: {enriched_path} / {default_data_path}",
-            file=sys.stderr,
-        )
-        save_json(
-            browser_path,
-            {
-                "meta": {
-                    "reason": "filtered_data.json が無い（フィルタ未実行またはスキップ）",
-                    "filtered_path_candidates": [enriched_path, default_data_path],
-                    "pages_ui": pages_ui,
-                    "pages_ui_config_path": pages_ui_cfg_rel,
-                },
-                "rows": [],
-            },
-        )
-        return
 
-    filtered = load_json(filtered_path)
-    if not isinstance(filtered, list):
-        print("filtered_data のトップレベルが配列ではありません。", file=sys.stderr)
-        save_json(
-            browser_path,
-            {
-                "meta": {
-                    "reason": "invalid filtered_data",
-                    "pages_ui": pages_ui,
-                    "pages_ui_config_path": pages_ui_cfg_rel,
-                },
-                "rows": [],
-            },
-        )
-        return
-
+def _join_songdata(filtered: list[dict[str, Any]], songdata_path: str) -> list[dict[str, Any]]:
     md5s: set[str] = set()
     shas: set[str] = set()
     for r in filtered:
-        if not isinstance(r, dict):
-            continue
         m = _norm_hash(r.get("md5"))
         s = _norm_hash(r.get("sha256"))
         if len(m) == 32:
@@ -143,8 +100,8 @@ def main() -> None:
                 params.extend(md5s)
             sql = "SELECT * FROM song WHERE " + " OR ".join(parts)
             cur.execute(sql, params)
-            for row in cur.fetchall():
-                d = {k: row[k] for k in row.keys()}
+            for row in cur:
+                d = dict(row)
                 sha = _norm_hash(d.get("sha256"))
                 md = _norm_hash(d.get("md5"))
                 if len(sha) == 64:
@@ -156,36 +113,30 @@ def main() -> None:
 
     rows_out: list[dict[str, Any]] = []
     for r in filtered:
-        if not isinstance(r, dict):
-            continue
-        t = dict(r)
-        sha = _norm_hash(t.get("sha256"))
-        md = _norm_hash(t.get("md5"))
-        db: dict[str, Any] | None = None
-        if len(sha) == 64 and sha in song_by_sha:
-            db = dict(song_by_sha[sha])
-        elif len(md) == 32 and md in song_by_md5:
-            db = dict(song_by_md5[md])
-        rows_out.append({"table": t, "db": db})
+        # The Pages join prefers SHA-256 when both hashes match different song records.
+        db = song_by_sha.get(_norm_hash(r.get("sha256")))
+        if db is None:
+            db = song_by_md5.get(_norm_hash(r.get("md5")))
+        rows_out.append({"table": r, "db": db})
+    return rows_out
 
-    header_urls, disp_cfg, short_cfg = normalize_source_tables(cfg)
-    n_src = len(header_urls)
-    display_names: list[str] = []
-    for i in range(n_src):
-        label = disp_cfg[i] if i < len(disp_cfg) else ""
-        display_names.append(label)
-    legend = [f"{i + 1}. {display_names[i] if display_names[i] else f'表 {i + 1}'}" for i in range(n_src)]
 
-    short_names: list[str] = []
-    for i in range(n_src):
-        short_names.append(short_cfg[i] if i < len(short_cfg) else "")
+def _build_meta(
+    cfg: dict[str, Any],
+    rows_out: list[dict[str, Any]],
+    data_source_note: str,
+    pages_ui_cfg_rel: str,
+    pages_ui: dict[str, Any],
+) -> dict[str, Any]:
+    _, display_names, short_names = normalize_source_tables(cfg)
+    labels = [name or f"表 {i}" for i, name in enumerate(display_names, start=1)]
+    legend = [f"{i}. {label}" for i, label in enumerate(labels, start=1)]
     legend_short = [
-        f"{i + 1}. {short_names[i] if short_names[i] else display_names[i] or f'表 {i + 1}'}" for i in range(n_src)
+        f"{i}. {short or label}" for i, (short, label) in enumerate(zip(short_names, labels, strict=True), start=1)
     ]
-
     page_title = str(cfg.get("page_title") or cfg.get("output_header_name") or "").strip()
     meta_comment = str(cfg.get("comment") or "").strip()
-    meta = {
+    return {
         "row_count": len(rows_out),
         "matched_songdata": sum(1 for x in rows_out if x["db"] is not None),
         "page_title": page_title,
@@ -204,6 +155,33 @@ def main() -> None:
         "pages_ui_config_path": pages_ui_cfg_rel,
     }
 
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="filtered_data と songdata.db を突合し browser_rows.json を出力")
+    ap.add_argument(
+        "--config", default=os.environ.get("FILTER_CONFIG", DEFAULT_CONFIG), help="filter_config.json のパス"
+    )
+    args = ap.parse_args()
+    cfg_path = args.config
+    default_out = os.path.join("docs", "table", "browser_rows.json")
+
+    if not os.path.isfile(cfg_path):
+        print(f"設定が無いためスキップ: {cfg_path}", file=sys.stderr)
+        save_json(default_out, {"meta": {"reason": "設定ファイルなし"}, "rows": []})
+        return
+
+    cfg = load_resolved_filter_config(cfg_path)
+    out_dir = cfg.get("output_dir", "docs/table")
+    browser_path = os.path.join(out_dir, cfg.get("browser_rows_filename", "browser_rows.json"))
+    pages_ui_cfg_rel, pages_ui = _load_pages_ui(cfg)
+    filtered, input_meta = _load_table_rows(cfg, out_dir)
+    if "reason" in input_meta:
+        meta = {**input_meta, "pages_ui": pages_ui, "pages_ui_config_path": pages_ui_cfg_rel}
+        save_json(browser_path, {"meta": meta, "rows": []})
+        return
+
+    rows_out = _join_songdata(filtered, cfg.get("songdata_db", "songdata.db"))
+    meta = _build_meta(cfg, rows_out, input_meta["table_rows_source_file"], pages_ui_cfg_rel, pages_ui)
     save_json(browser_path, {"meta": meta, "rows": rows_out})
     print(f"書き出し: {browser_path} （{len(rows_out)} 行、DB 一致 {meta['matched_songdata']}）")
 

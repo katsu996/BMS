@@ -11,7 +11,18 @@ from __future__ import annotations
 
 import json
 import os
+from dataclasses import dataclass
 from typing import Any, Mapping, MutableMapping
+
+
+@dataclass(frozen=True)
+class SourceTable:
+    index: int  # 1-based in published JSON
+    register_url: str
+    header_url: str
+    display_name: str
+    short_name: str
+    level_map: dict[str, Any]
 
 
 def normalize_level_map(raw: Any) -> dict[str, Any]:

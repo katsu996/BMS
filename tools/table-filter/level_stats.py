@@ -43,6 +43,38 @@ def merge_level_compare_rows(by_sql: dict[str, int], by_all: dict[str, int]) -> 
     return [{"level": k, "after_sql": by_sql.get(k, 0), "before_sql": by_all.get(k, 0)} for k in keys]
 
 
+def _level_counts(rows: list[Any], level_field: str) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for row in rows:
+        if isinstance(row, dict):
+            level = level_bucket_for_stats(row.get(level_field))
+            counts[level] = counts.get(level, 0) + 1
+    return {key: counts[key] for key in sort_level_stat_keys(list(counts))}
+
+
+def build_source_level_stats(
+    rows: list[Any],
+    filtered: list[dict[str, Any]],
+    *,
+    level_field: str,
+    index: int,
+    display_name: str,
+    short_name: str,
+) -> dict[str, Any]:
+    by_level = _level_counts(filtered, level_field)
+    by_level_all = _level_counts(rows, level_field)
+    return {
+        "index": index,
+        "display_name": display_name,
+        "short_name": short_name,
+        "total_filtered": len(filtered),
+        "total_all": sum(by_level_all.values()),
+        "by_level": by_level,
+        "by_level_all": by_level_all,
+        "level_rows": merge_level_compare_rows(by_level, by_level_all),
+    }
+
+
 def source_indices_for_merged_row(
     row: dict[str, Any],
     *,

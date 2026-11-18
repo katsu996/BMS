@@ -1,10 +1,10 @@
-"""filter_table.py のマージ重複除去（md5 キー・custom_level 優先）。"""
+"""譜面の重複除去（md5 キー・custom_level 優先）。"""
 
 from __future__ import annotations
 
 import unittest
 
-from filter_table import (
+from chart_merge import (
     _custom_level_numeric,
     _replace_merged_row_keep_source_metadata,
     _row_dedupe_key,
