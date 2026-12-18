@@ -5,7 +5,7 @@
 | 観点 | 現状（静的 HTML） | 移行後（Vite + React + shadcn 本体） |
 |------|-------------------|--------------------------------------|
 | 依存関係 | なし（GitHub Pages がそのまま配信） | `node_modules`、ロックファイル、脆弱性対応 |
-| CI | Python のみ | `npm ci` + build + artifact サイズ増 |
+| CI | Python とテスト用 Node.js | `npm ci` + build + artifact サイズ増 |
 | 開発体験 | 手書き JS・重複に弱い | コンポーネント分割・型付け・Storybook 等 |
 | デザイン | CSS で shadcn「風」 | デザインシステムに忠実 |
 | 長期保守 | UI 変更の横断が手作業 | リファクタしやすいがツールチェーン維持が必要 |
@@ -23,7 +23,7 @@
 | 項目 | 静的のみ（現状） | バンドル + TS（中間） | Vite + React + shadcn 本体 |
 |------|------------------|----------------------|----------------------------|
 | **ツール** | なし | `package.json`、ビルド 1 本（例: esbuild）、`tsc --noEmit` または `esbuild` の型チェック連携 | Vite、React、eslint/prettier、コンポーネント層 |
-| **CI** | `pages.yml` は Python のみ | `npm ci` と `npm run build` を **build ジョブ**に追加し、`docs/` へ出力した成果物をそのまま deploy artifact に載せる必要がある | 同左＋テスト・Lint の実行時間増 |
+| **CI** | `pages.yml` は Python とテスト用 Node.js | `npm ci` と `npm run build` を **build ジョブ**に追加し、`docs/` へ出力した成果物をそのまま deploy artifact に載せる必要がある | 同左＋テスト・Lint の実行時間増 |
 | **Pages** | `docs/` をそのまま公開 | ビルド成果物を `docs/` または `docs/dist/` に出す運用を決める（**公開ルートとビルド出力の対応**を README / `ci-github-pages-workflow.md` に書く） | 同左 |
 | **型付け** | なし（実行時のみ気づく） | 表スキーマ・`meta.pages_ui` 連携を型で縛れるが、**Python 生成 JSON と二重定義**になりやすい（生成物から型を起こすなら別途スクリプト） | コンポーネント props とストアで恩恵大、保守コストも最大 |
 | **デバッグ** | ブラウザのソースがそのまま | source map、ビルドステップの切り分け | HMR、ただし本番ビルド差分の調査は重い |

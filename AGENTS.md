@@ -4,7 +4,7 @@
 
 ### Project overview
 
-beatoraja の `songdata.db` と難易度表 JSON を組み合わせ、GitHub Actions で絞り込み JSON を生成し GitHub Pages で公開するツール。Python **3.14.3**（CI）／ローカルは利用可能な Python 3 で可。`tools/table-filter/` のスクリプトは**標準ライブラリのみ**（サードパーティ依存なし）。パッケージ管理は **`uv`** を使用し、dev 依存として `ruff` を持つ。
+beatoraja の `songdata.db` と難易度表 JSON を組み合わせ、GitHub Actions で絞り込み JSON を生成し GitHub Pages で公開するツール。ローカル・CI とも Python **3.14.11**、uv **0.13.17**、Pages のテスト用に Node.js **24.24.0** を使用（`mise.toml`）。`tools/table-filter/` のスクリプトは**標準ライブラリのみ**（サードパーティ依存なし）。dev 依存は `poethepoet` と `ruff`。
 
 ### Running the scripts locally
 
@@ -28,10 +28,12 @@ cd docs && python3 -m http.server 8080
 ### Lint / tests
 
 ```bash
-uv sync  # 初回のみ（ruff をインストール）
+mise install  # mise を利用する場合
+uv sync --locked
 uv run ruff check tools/table-filter/
 uv run python tools/table-filter/check_filter_config_example_sync.py
 uv run python tools/table-filter/check_browser_rows_pages_ui.py --path docs/table/browser_rows.json
+node --test tools/table-filter/tests/pages-index-columns.test.cjs
 cd tools/table-filter && uv run python -m unittest discover -s tests -v
 ```
 
@@ -39,7 +41,7 @@ cd tools/table-filter && uv run python -m unittest discover -s tests -v
 
 | File | Purpose |
 |------|---------|
-| `pyproject.toml` | `uv` プロジェクト設定（dev 依存: ruff） |
+| `pyproject.toml` | Python と uv のバージョン指定・開発依存 |
 | `.github/workflows/pages.yml` | CI/CD ワークフロー定義（詳細は [docs/ci-github-pages-workflow.md](docs/ci-github-pages-workflow.md)） |
 | `tools/table-filter/source_tables.py` | `source_tables` / `source_tables_path` の解決、後方互換の分割配列、`custom_level_mapping` の統合 |
 | `tools/table-filter/config/source_tables.json` | 既定の難易度表ソース一覧（`filter_config.json` の `source_tables_path` から参照） |
@@ -63,5 +65,5 @@ cd tools/table-filter && uv run python -m unittest discover -s tests -v
 ### Notes
 
 - `songdata.db` は **Git 管理外**（`.gitignore` の `/songdata.db`）。ローカルでは beatoraja からリポジトリ直下へコピーするか Release から取得。ユニットテストは DB 不要。CI では **同一リポジトリの Latest GitHub Release** から `gh release download` で取得（失敗・空ファイルはエラー）（[docs/github-releases-songdata.md](docs/github-releases-songdata.md)）。
-- Python スクリプト（`tools/table-filter/*.py` の本処理）は標準ライブラリのみ使用。`uv` の sync は ruff のため。
+- Python スクリプト（`tools/table-filter/*.py` の本処理）は標準ライブラリのみ使用。`uv sync --locked` で開発依存をインストール。
 - 生成される主要 JSON（`docs/table/filtered_*.json`、`browser_rows.json`、`level_stats.json` など）は **`.gitignore` に含まれる**ため、clone 直後は存在しません。CI では毎回 `filter_table.py` が成功して書き直します。ローカルでテストしたあとリポジトリを汚したくない場合は `git checkout -- docs/table/` などで戻せます。

@@ -2,7 +2,10 @@
 name = "bms"
 version = "0.1.0"
 description = "BMS difficulty table"
-requires-python = ">=3.13,<3.14"
+requires-python = "==3.14.11"
+
+[tool.uv]
+required-version = "==0.13.17"
 
 [tool.poe.tasks]
 check = {cmd="ruff check", help="リントチェック"}

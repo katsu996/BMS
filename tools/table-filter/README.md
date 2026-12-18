@@ -37,10 +37,13 @@
 
 ## ローカル実行
 
+リポジトリ直下の [`mise.toml`](../../mise.toml) で Python・uv・テスト用 Node.js のバージョンを固定しています。mise を利用する場合は、先に `mise install` を実行してください。
+
 ```bash
+uv sync --locked
 # 既定（相対 data_url）なら SITE_BASE_URL は不要
-python3 tools/table-filter/filter_table.py --config tools/table-filter/config/filter_config.json
-python3 tools/table-filter/build_pages_table.py --config tools/table-filter/config/filter_config.json
+uv run python tools/table-filter/filter_table.py --config tools/table-filter/config/filter_config.json
+uv run python tools/table-filter/build_pages_table.py --config tools/table-filter/config/filter_config.json
 # 絶対 URL で data_url を書きたい場合のみ:
 export SITE_BASE_URL="https://あなた.github.io/リポジトリ名/table"
 # かつ config/filter_config.json で "use_relative_data_url": false

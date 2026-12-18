@@ -31,6 +31,7 @@ GitHub で **Public** リポジトリを作成します。名前は任意（例:
 | パス | 役割 |
 |------|------|
 | `.github/workflows/pages.yml` | `docs/` を GitHub Pages にデプロイ（`ruff` / `unittest` / 設定例検証 → **Latest Release から `songdata.db` を取得** → 難易度表フィルタ → スモーク → build/deploy 分割） |
+| `pyproject.toml`、`uv.lock`、`ruff.toml`、`.python-version`、`.node-version` | ワークフローで使う Python・uv・Node.js のバージョン、開発依存、静的解析の設定 |
 | `docs/.nojekyll` | Jekyll を無効化し、**そのまま静的ファイル**として配信する |
 | `docs/` 以下の JSON や HTML | 公開したい中身（難易度表 JSON はここに配置、または Actions で `docs/table/` に生成） |
 | `tools/table-filter/`（任意） | `songdata.db` と SQL で元表を絞り込む場合にコピー |

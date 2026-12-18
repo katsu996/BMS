@@ -26,9 +26,11 @@
 
 ## `build` ジョブ内の処理順
 
+`setup-uv` は `pyproject.toml` の `tool.uv.required-version` を参照します。`uv sync --locked` は `.python-version` の Python を使い、`uv.lock` が `pyproject.toml` と一致しなければ失敗します。Pages のテスト用 Node.js は `setup-node` が `.node-version` から取得します。各バージョンはローカル用の `mise.toml` と揃えてください。
+
 | 順序 | 処理 | 入力 | 主な出力 |
 |------|------|------|----------|
-| 0 | `ruff check` / `unittest` / `check_filter_config_example_sync.py` | `tools/table-filter/` | 静的解析・テスト・`config/filter_config.example.json` のキー整合 |
+| 0 | `ruff check` / `check_filter_config_example_sync.py` / `unittest` / `node --test` | `tools/table-filter/` | 静的解析・テスト・`config/filter_config.example.json` のキー整合 |
 | 1 | `filter_table.py` | `tools/table-filter/config/filter_config.json`、**`songdata.db`（CI では必須）** | `docs/table/filtered_data.json`、`filtered_data_enriched.json`、`filtered_header.json`、`level_stats.json`（フィルタが走った場合） |
 | 2 | `build_pages_table.py` | 同上、`filtered_data_enriched.json`（無ければ `filtered_data.json`）、`songdata.db` | `docs/table/browser_rows.json` |
 | 3 | `check_browser_rows_pages_ui.py` | `browser_rows.json` | `meta.pages_ui` 不備なら **終了コード 1** |
