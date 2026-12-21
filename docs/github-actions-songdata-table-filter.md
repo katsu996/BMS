@@ -12,7 +12,7 @@
 2. 統合難易度表のヘッダーが **HTTPS で取得できる**（`filter_config.json` の **`source_tables`**（インラインまたは **`source_tables_path`** で読み込んだ別 JSON）、または後方互換の **`source_header_urls`** / **`source_header_url`**）。データ本体は各ヘッダーの `data_url`（**相対パスはヘッダー JSON の URL を基準に解決**）または単一ソース時の `source_data_url`。
 3. 生成ヘッダーの `data_url` は **既定でファイル名のみ**（例: `filtered_data.json`）とし、beatoraja がヘッダーと同じディレクトリ上のデータ JSON を取得できるようにします（`SITE_BASE_URL` は不要）。**絶対 URL で出したい場合のみ** `use_relative_data_url: false` と `site_base_url` / `SITE_BASE_URL` を併用します。
 
-`build_pages_table.py` は一致した `song` の全列を `browser_rows.json` の `db` に出力します。`path` などの列も、一覧の表示設定にかかわらず Pages から取得できます。
+`build_pages_table.py` は一致した `song` のうち [公開対象の列](../tools/table-filter/public_songdata.py) だけを `browser_rows.json` の `db` に出力します。旧 Release やローカルの DB に `path` や `favorite` が残っていても、一覧の表示設定にかかわらず JSON には含めません。
 
 ## CI でのジョブ順・終了コード（要約）
 
@@ -77,7 +77,7 @@ beatoraja は多くの場合 **ヘッダー JSON の URL**（`…/table/filtered
 
 **重複譜面:** 同一譜面（**`md5` が一致**、または `md5` が無く **`sha256` のみ一致**）は **1 行にまとめ**、`source_table_names` と `source_table_short_names` に後続の表の表示名・略称を追記します。チャート内容は **`custom_level` が高い行**を優先します（beatoraja の K フォルダと Web の独自レベル件数のずれを防ぐため）。行を置き換えた場合、最初に付けた表番号や元表 URL は引き継がれません。
 
-**GitHub Pages の `index.html`:** 列が煩雑にならないよう、`source_header_json_url` と `source_table_register_url` は **画面上は非表示**にしていますが、**`filtered_data_enriched.json`**（および `browser_rows.json` の `table`）には残ります。**`url` / `url_diff`** も Pages の表では既定でオフ（列表示のチェックボックスでオンにできる）です。**beatoraja が読む `filtered_data.json`** からは出自列を除き、元表の `url` / `url_diff` はそのまま残します。**シンボル**（`source_table_short_names`）と**出自（フル）**は別列です。**表 ID**・**出自表（番号）**・**出自（フル）**・**フォルダID**（`song.folder`）も既定でオフです。
+**GitHub Pages の `index.html`:** 列が煩雑にならないよう、`source_header_json_url` と `source_table_register_url` は **画面上は非表示**にしていますが、**`filtered_data_enriched.json`**（および `browser_rows.json` の `table`）には残ります。**`url` / `url_diff`** も Pages の表では既定でオフ（列表示のチェックボックスでオンにできる）です。**beatoraja が読む `filtered_data.json`** からは出自列を除き、元表の `url` / `url_diff` はそのまま残します。**シンボル**（`source_table_short_names`）と**出自（フル）**は別列です。**表 ID**・**出自表（番号）**・**出自（フル）**も既定でオフです。フォルダ ID（`song.folder`）は公開データに含めません。
 
 ### `source_tables` / `source_tables_path`（推奨）
 
@@ -145,7 +145,7 @@ stellabms の難易度表入口ページ（例: [Satellite の `table.html`](htt
 
 **通常難易度表（☆）の注意:** [darksabun.club](https://darksabun.club/table/archive/normal1/) は **Cloudflare により GitHub Actions のランナーから取得できない**ことがあります。その場合は `filter_table.py` が失敗し、ワークフローが止まります。対処としては、(1) 当該 `source_tables` 要素を一時的に削除する、(2) **ヘッダー JSON の HTTPS 直 URL** やミラーに差し替える、のいずれかが必要です。ディレクトリ URL（末尾 `/`）だけを書くと、ツールは **HTML として 1 回取得して `bmstable` を探す**ため、チャレンジ用 HTMLしか返らない URLは失敗します。
 
-**フィルタ後の行数が 0 に近い場合:** 元表のハッシュと **`songdata.db` の `song` に存在する行**の交差だけが残ります。さらに **`sql_where`** で BPM などを絞るため、**DB に無い譜面**や **条件不一致**は落ちます。表を埋めたい場合は **beatoraja で譜面を読み込んだうえで `songdata.db` を更新**し、ローカルでは **リポジトリ直下の `songdata.db`** を差し替え、CI では **Release に再アップロード**してから `main` へ push するかワークフローを再実行してください。
+**フィルタ後の行数が 0 に近い場合:** 元表のハッシュと **`songdata.db` の `song` に存在する行**の交差だけが残ります。さらに **`sql_where`** で BPM などを絞るため、**DB に無い譜面**や **条件不一致**は落ちます。表を埋めたい場合は **beatoraja で譜面を読み込んだうえで `songdata.db` を更新**し、ローカルでは **リポジトリ直下の `songdata.db`** を差し替え、CI では [アップローダーで公開](github-releases-songdata.md) してください。
 
 ## 制限・注意
 

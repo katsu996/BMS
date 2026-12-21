@@ -9,6 +9,10 @@ on:
       - main
   workflow_dispatch:
     inputs:
+      songdata_tag:
+        description: "Expected Latest Release tag (leave blank for manual runs)"
+        required: false
+        type: string
       note:
         description: "Optional note for manual runs (logged only)"
         required: false
@@ -36,16 +40,23 @@ jobs:
       - name: Download songdata.db from latest GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          EXPECTED_TAG: ${{ inputs.songdata_tag }}
         run: |
           set -euo pipefail
-          echo "Latest release (for logs): $(gh release view -R "${{ github.repository }}" --json tagName -q .tagName)"
-          gh release download -R "${{ github.repository }}" -p songdata.db -O songdata.db
+          tag=$(gh release view -R "$GITHUB_REPOSITORY" --json tagName -q .tagName)
+          echo "Latest release (for logs): $tag"
+          if [[ -n "$EXPECTED_TAG" && "$tag" != "$EXPECTED_TAG" ]]; then
+            echo "::error::Latest Release がアップロードしたタグと異なります。"
+            exit 1
+          fi
+          gh release download -R "$GITHUB_REPOSITORY" -p songdata.db -O songdata.db -- "$tag"
           test -s songdata.db
 
       - name: Workflow dispatch note
         if: github.event_name == 'workflow_dispatch'
-        run: |
-          echo "workflow_dispatch note=${{ github.event.inputs.note }}"
+        env:
+          NOTE: ${{ inputs.note }}
+        run: echo "workflow_dispatch note=$NOTE"
 
       - name: Setup uv + Python
         uses: astral-sh/setup-uv@v8.3.2

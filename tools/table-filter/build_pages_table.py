@@ -18,6 +18,7 @@ from urllib.parse import quote
 
 from _io_helpers import load_json, save_json
 from pages_ui_json import load_pages_ui_config
+from public_songdata import public_columns
 from source_tables import effective_custom_level_maps, load_resolved_filter_config, normalize_source_tables
 from sql_where_guard import resolve_sql_where
 
@@ -98,7 +99,7 @@ def _join_songdata(filtered: list[dict[str, Any]], songdata_path: str) -> list[d
                 phm = ",".join("?" * len(md5s))
                 parts.append(f"LOWER(TRIM(md5)) IN ({phm})")
                 params.extend(md5s)
-            sql = "SELECT * FROM song WHERE " + " OR ".join(parts)
+            sql = f"SELECT {', '.join(public_columns(con))} FROM song WHERE " + " OR ".join(parts)
             cur.execute(sql, params)
             for row in cur:
                 d = dict(row)

@@ -6,19 +6,19 @@ beatoraja の `songdata.db` と複数の難易度表を照合し、手元にあ�
 
 **DB の更新だけなら、コミットも push も不要です。** 初めて公開する場合は [初回設定](#初回設定) から始めてください。
 
-> [!WARNING]
-> 公開リポジトリでは誰でも Release から DB をダウンロードできます。Pages の `browser_rows.json` にも譜面のパスが含まれます。公開できない情報がある場合は [ローカルで実行](tools/table-filter/README.md#ローカル実行) してください。
+1. beatoraja で楽曲フォルダを再スキャンし、完了したらアプリを終了します。
+2. `songdata.db` の隣の **`upload-songdata-github-release.bat` をダブルクリック**します。
+3. **「Pages 公開成功」** と表示されたら、beatoraja で **難易度表読み込み** を実行します。
 
-1. **譜面を読み込む。** beatoraja で楽曲フォルダを再スキャンし、完了したら beatoraja を終了します。
-2. **DB をアップロードする。** Windows で設定済みなら `songdata.db` の隣にある `upload-songdata-github-release.bat` をダブルクリックします。初めてなら [ブラウザで公開する手順](docs/github-releases-songdata.md#ブラウザで公開する) が簡単です。
-3. **Pages に反映する。** 更新した Release に **Latest** が付いたら、GitHub の **Actions → Deploy GitHub Pages → Run workflow** で `main` を選び、実行します。`deploy` が成功したら、beatoraja で **難易度表読み込み** を実行します。
+DB の検証、公開用コピーの作成、Release へのアップロード、Pages のデプロイと結果確認まで自動です。[macOS / Linux でも同じ処理を実行](docs/github-releases-songdata.md#github-cli-でまとめて実行する) できます。
 
-Release を更新しただけでは Pages は変わりません。[GitHub CLI で手順 2 と 3 をまとめて実行](docs/github-releases-songdata.md#github-cli-でまとめて実行する) すれば、手動で Actions を起動する必要はありません。
+> [!IMPORTANT]
+> [旧バッチからの移行・初回設定](docs/github-releases-songdata.md#windows-バッチの初回設定) が必要です。新バッチはパスやお気に入りを除外しますが、[全譜面の曲名やハッシュなど](docs/github-releases-songdata.md#何が公開されるか) は公開します。過去の Release は変更しません。
 
 ## 初回設定
 
 1. GitHub の **Settings → Pages → Build and deployment → Source** で **GitHub Actions** を選びます。
-2. [DB の更新手順](docs/github-releases-songdata.md) に沿って初回の公開を行います。Windows で繰り返し使う場合は [バッチの初回設定](docs/github-releases-songdata.md#windows-バッチの初回設定) が便利です。
+2. [Windows バッチの初回設定](docs/github-releases-songdata.md#windows-バッチの初回設定) に沿って GitHub CLI と Python を用意し、最初の DB を公開します。
 3. **Settings → Pages** に表示されたサイトを開き、ページ下部の **beatoraja 用難易度表ヘッダー** のリンク先をコピーします。
 4. beatoraja の **設定 → リソース → Table URL** にその URL を追加し、**難易度表読み込み** を実行します。次回から URL の再登録は不要です。
 

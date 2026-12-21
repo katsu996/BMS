@@ -13,14 +13,13 @@
 | **build** | チェックアウト → `songdata.db` 取得 → `ruff` / ユニットテスト / 設定検証 → `filter_table.py` → `build_pages_table.py` → `browser_rows` 検証 → スモーク → `configure-pages` → `upload-pages-artifact` |
 | **deploy** | `needs: build`。`actions/deploy-pages` のみ（[actions/deploy-pages](https://github.com/actions/deploy-pages) が推奨する **build / deploy 分離**。[starter-workflows の Pages 例](https://github.com/actions/starter-workflows/tree/main/pages) と同型） |
 
-`main` への push または **Actions → Deploy GitHub Pages → Run workflow**（`workflow_dispatch`）で起動します。**Release の公開やアセットの差し替えでは起動しません。**
+`main` への push または `workflow_dispatch` で起動します。[アップローダー](../tools/table-filter/public_songdata.py) は Release 公開後に `main` の `pages.yml` を呼び出し、返された実行 URL の完了を待ちます。Release 自体は起動条件ではありません。手動で再実行する場合は **Actions → Deploy GitHub Pages → Run workflow** から `main` を選びます。
 
 ## `songdata.db` の取得（毎回）
 
-`build` ジョブの先頭で、**同一リポジトリの Latest GitHub Release** から GitHub CLI でアセット名 **`songdata.db`** だけを取得し、**リポジトリ直下の `songdata.db`** に保存します（`gh release download` の **タグ省略**＝ Latest と同じ解決）。
-
-- **`gh release view`** でログ用にタグ名を表示
-- **`test -s songdata.db`** で **非空**を必須化（取得失敗・空ファイルは **ワークフロー失敗**）
+1. `gh release view` で同一リポジトリの Latest Release のタグを取得し、ログに表示します。
+2. アップローダーが渡した `songdata_tag` と一致しなければ停止します。push や手動実行で未指定なら、この比較は行いません。
+3. `gh release download` に手順 1 のタグを指定し、`songdata.db` だけをリポジトリ直下へ取得します。ダウンロード失敗時や `test -s songdata.db` で空ファイルを検出した場合は停止します。
 
 取得対象は GitHub で **Latest** と表示される通常の Release です。タグ名やアセットの更新日時では選びません。意図した DB が使われない場合は [Release と実行ログの確認方法](github-releases-songdata.md#反映されないとき) を参照してください。
 
@@ -53,6 +52,6 @@ GitHub UI で手動実行しようとしたときの **汎用エラー**です�
 
 ## 関連リンク
 
-- [github-releases-songdata.md](./github-releases-songdata.md) — Release アップロード、PAT、`secrets.txt`、Latest の注意
+- [github-releases-songdata.md](./github-releases-songdata.md) — バッチの設定、公開対象、失敗時の再実行
 - [github-actions-songdata-table-filter.md](./github-actions-songdata-table-filter.md) — フィルタ内部、出自メタ、`browser_rows.json` の `meta`、beatoraja 互換
 - [filter-config-schema.md](./filter-config-schema.md) — `filter_config.json` のキー一覧

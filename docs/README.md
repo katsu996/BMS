@@ -11,7 +11,7 @@
 
 | 目的 | ドキュメント |
 |------|----------------|
-| **`songdata.db` を更新して公開する** | [ブラウザ](github-releases-songdata.md#ブラウザで公開する) · [Windows バッチ](github-releases-songdata.md#windows-バッチの初回設定) · [GitHub CLI](github-releases-songdata.md#github-cli-でまとめて実行する) |
+| **`songdata.db` を更新して公開する** | [毎回の更新](github-releases-songdata.md#毎回の更新) · [Windows 初回設定・旧版からの移行](github-releases-songdata.md#windows-バッチの初回設定) · [コマンドで実行](github-releases-songdata.md#github-cli-でまとめて実行する) |
 | 初めて公開する・beatoraja に登録する | [初回設定](../README.md#初回設定) |
 | 元表・BPM 条件・独自レベルを変える | [設定を変える](../README.md#設定を変える) |
 | 更新結果が反映されない | [DB と Release の確認](github-releases-songdata.md#反映されないとき) · [Actions の処理順](ci-github-pages-workflow.md) |

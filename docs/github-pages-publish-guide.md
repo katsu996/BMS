@@ -36,7 +36,7 @@ GitHub で **Public** リポジトリを作成します。名前は任意（例:
 | `docs/.nojekyll` | Jekyll を無効化し、**そのまま静的ファイル**として配信する |
 | `docs/` 以下の JSON や HTML | 公開したい中身（難易度表 JSON はここに配置、または Actions で `docs/table/` に生成） |
 | `tools/table-filter/` | 同梱ワークフローで必須。テスト・設定・難易度表の生成に使用 |
-| `scripts/`（任意） | Windows バッチで DB をアップロードする場合に使用。認証情報はコピーしない |
+| `scripts/`（任意） | Windows から `tools/table-filter/public_songdata.py` を起動するバッチ |
 
 ### 3. GitHub Pages のソースを「GitHub Actions」にする
 
@@ -47,8 +47,7 @@ GitHub で **Public** リポジトリを作成します。名前は任意（例:
 
 ### 4. `main` と Latest Release を用意する
 
-- **新しいリポジトリに `main` がある場合**：先に [ブラウザで `songdata.db` を Release に添付](github-releases-songdata.md#ブラウザで公開する) し、下記の push で公開します。手動実行は不要です。
-- **空のリポジトリの場合**：先に下記の push で `main` を作ります。初回の Actions は Release がないため DB 取得で失敗します。その後 [DB をアップロードし、Actions を手動実行](github-releases-songdata.md) してください。
+最初に下記の push で `main` にワークフローを配置します。Latest Release がまだない場合、初回の Actions は DB 取得で失敗します。続いて [アップローダーの初回設定](github-releases-songdata.md#windows-バッチの初回設定) を済ませ、新しいリポジトリを公開先に指定して DB をアップロードしてください。公開用コピーが作成され、Actions が自動で再度起動します。
 
 ```bash
 git add .

@@ -11,6 +11,10 @@
 
 **運用で触る設定・手順**（SQL、URL、DB の置き場所、push、Table URL）は **[リポジトリ直下の README.md](../../README.md)** を参照してください。
 
+## DB の公開
+
+[公開手順](../../docs/github-releases-songdata.md) に沿って `public_songdata.py` を実行すると、元 DB を読み取り専用で検証し、公開対象列のみの DB を Release に添付して Pages のデプロイ完了を待ちます。`build_pages_table.py` も同じ列だけを取得します。公開用 DB にない `path`、`favorite` などを `sql_where` で使うと CI では失敗します。
+
 ## 設定ファイル
 
 **ユーザーが編集する JSON は [`config/`](./config/README.md) にまとめています。** 運用では主に **`config/filter_config.json`** を編集します（雛形は **`config/filter_config.example.json`**）。
