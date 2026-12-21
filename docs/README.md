@@ -7,13 +7,15 @@
 - **統合難易度表別の曲数**（`level-stats.html`）: `table/level_stats.json` を読み込みます。
 - **Jekyll を無効:** `.nojekyll`
 
-## ドキュメントの読み方（推奨順）
+## 目的別ガイド
 
 | 目的 | ドキュメント |
 |------|----------------|
-| 日々の手動作業（SQL、URL、DB、push、Table URL） | **[ルート README.md](../README.md)** |
-| **CI が何をするか**（ジョブ分割、`songdata.db` の取得、キューエラー） | [ci-github-pages-workflow.md](./ci-github-pages-workflow.md) |
-| **Release へ DB を載せる**（`gh`、Windows スクリプト、`secrets.txt`） | [github-releases-songdata.md](./github-releases-songdata.md) |
+| **`songdata.db` を更新して公開する** | [ブラウザ](github-releases-songdata.md#ブラウザで公開する) · [Windows バッチ](github-releases-songdata.md#windows-バッチの初回設定) · [GitHub CLI](github-releases-songdata.md#github-cli-でまとめて実行する) |
+| 初めて公開する・beatoraja に登録する | [初回設定](../README.md#初回設定) |
+| 元表・BPM 条件・独自レベルを変える | [設定を変える](../README.md#設定を変える) |
+| 更新結果が反映されない | [DB と Release の確認](github-releases-songdata.md#反映されないとき) · [Actions の処理順](ci-github-pages-workflow.md) |
+| 手元の DB で試す | [ローカル実行](../tools/table-filter/README.md#ローカル実行) |
 | **フィルタの内部**（データフロー、出自メタ、beatoraja 互換） | [github-actions-songdata-table-filter.md](./github-actions-songdata-table-filter.md) |
 | **`tools/table-filter/config/filter_config.json` のキー一覧** | [filter-config-schema.md](./filter-config-schema.md)（一覧は [../tools/table-filter/config/README.md](../tools/table-filter/config/README.md)） |
 | **Pages トップの列・UI JSON** | [pages-ui-config.md](./pages-ui-config.md) |

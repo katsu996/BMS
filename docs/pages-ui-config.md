@@ -8,7 +8,20 @@ GitHub Pages のトップ（`docs/index.html` と `docs/assets/pages-index-*.js`
 
 `tools/table-filter/build_pages_table.py` がこのファイルを読み、`browser_rows.json` の **`meta.pages_ui`** に埋め込みます。`filter_config.json` の **`pages_ui_config_path`** でパスを変えられます（未指定・空なら `docs/table/pages_ui_config.json`）。
 
-トップ一覧（`docs/index.html`）では、フィルタ・並び替え・列表示などの状態を **URL クエリ**に同期できます（`history.replaceState`）。パラメータの意味はリポジトリ直下の [README.md](../README.md)（「一覧の URL クエリ」）を参照してください（**独自レベル**の絞り込みは **`cl`**）。
+## 一覧の URL クエリ
+
+一覧を絞り込んでアドレスバーの URL をコピーすると、同じ表示を共有できます。既定値は URL から省略されます。**`?src=` や `?cl=` のように値が空だと、その項目のチェックがすべて外れ、一覧は 0 件になります。**
+
+| 例 | 表示内容 |
+|---|---|
+| `?q=foo` | キーワード検索 |
+| `?src=sr,sl` | 略称が `sr` または `sl` の元表 |
+| `?cl=5,12` | 独自レベル 5 または 12。記号や空白を含む値は個別に `encodeURIComponent` で変換 |
+| `?s1=table:custom_level&d1=asc` | 独自レベルの昇順。`s2` / `d2`、`s3` / `d3` で次の並び順を指定。降順は `desc` |
+| `?tcols=title,level&dcols=minbpm` | 表側の `title` と `level`、DB 側の `minbpm` を表示 |
+| `?ir=0&ch=0` | IR 列と Chart 列を非表示 |
+| `?pg=2&ps=100` | 100 件ずつ表示したときの 2 ページ目。件数は 50、100、150（既定）、200、300、500 |
+| `?tb=1` | ツールバーを開く |
 
 ## JSONC 風コメント（`//` / `/* */`）
 

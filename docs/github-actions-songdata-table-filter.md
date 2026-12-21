@@ -6,15 +6,13 @@
 
 本文書は **`filter_table.py` / `build_pages_table.py` の処理内容**と、出力 JSON の構造・beatoraja 互換に絞ります。
 
-## 結論: GitHub Actions だけで実現できるか
+## 生成に必要なもの
 
-**はい。** 次を満たせば、ランナー上で「元表を取得 → `songdata.db` に SQL → ハッシュ交差でフィルタ → `docs/table/` に JSON 出力 → `docs/` 全体を GitHub Pages にデプロイ」まで完結します。
-
-1. 実行時に **リポジトリ直下の `songdata.db`** がランナー上に存在する（**ローカル配置**、またはチェックアウト直後に **同一リポジトリの Latest GitHub Release から `songdata.db` を取得**（`.github/workflows/pages.yml`）。手順は [github-releases-songdata.md](./github-releases-songdata.md)）。
+1. `songdata.db` は Actions では [Latest Release](github-releases-songdata.md) から取得し、ローカル実行ではリポジトリ直下に置きます。
 2. 統合難易度表のヘッダーが **HTTPS で取得できる**（`filter_config.json` の **`source_tables`**（インラインまたは **`source_tables_path`** で読み込んだ別 JSON）、または後方互換の **`source_header_urls`** / **`source_header_url`**）。データ本体は各ヘッダーの `data_url`（**相対パスはヘッダー JSON の URL を基準に解決**）または単一ソース時の `source_data_url`。
 3. 生成ヘッダーの `data_url` は **既定でファイル名のみ**（例: `filtered_data.json`）とし、beatoraja がヘッダーと同じディレクトリ上のデータ JSON を取得できるようにします（`SITE_BASE_URL` は不要）。**絶対 URL で出したい場合のみ** `use_relative_data_url: false` と `site_base_url` / `SITE_BASE_URL` を併用します。
 
-**GitHub が提供していないもの:** ブラウザだけで手元の DB を渡す専用 UI はありません。本リポジトリでは **`songdata.db` は Git に含めず**、**ローカルではリポジトリ直下に `songdata.db` を置く**か、**Release のアセットとして公開し CI が Latest から取得**する想定です。
+`build_pages_table.py` は一致した `song` の全列を `browser_rows.json` の `db` に出力します。`path` などの列も、一覧の表示設定にかかわらず Pages から取得できます。
 
 ## CI でのジョブ順・終了コード（要約）
 
@@ -33,6 +31,7 @@
 |----------|------|
 | `http_fetch.py` | 外部 JSON/HTML の取得（タイムアウト・リトライ・指数バックオフ・stderr ログ） |
 | `sql_where_guard.py` | `sql_where_preset` / 自由記述 `sql_where` の解決、`;` 等の禁止、**識別子ホワイトリスト**（常に有効。旧 `sql_where_disable_identifier_whitelist` は無視） |
+| `chart_merge.py` | 元表ごとの独自レベルの適用、重複譜面の統合、出典の記録 |
 | `beatoraja_rows.py` | 行の正規化・厳格条件チェック・ヘッダー `course` 空配列の除去・`beatoraja_strip_chart_keys` |
 | `level_stats.py` | `level_stats.json` 用のレベルバケット化・ソート・比較行の生成 |
 
@@ -43,9 +42,9 @@
 3. ヘッダーの **`data_url`** を取得（相対ならヘッダー URL に `urljoin`）。単一ソースかつ **`source_data_url`** があればそちらを優先。
 4. データ配列の各行について **`md5` / `sha256`** が許可集合に含まれる行だけ残す。
 5. 各ソースについて、**元表データの全行**をレベル列でバケット化した件数（SQL 条件前）と、**フィルタ通過行**について同様の集計（SQL 条件後）を作り、**重複マージより前**の意味で `level_stats.json` の `sources` に書き留める（`level_rows` で同一レベル行に前後件数を並べる。単一ヘッダーでも同様）。
-6. **複数ヘッダー**のときは、通過行を **譜面キー（`md5` があれば `md5:`、無ければ `sha256:`）で重複除去**して 1 本のデータ配列にマージ。同一 `md5` で `sha256` の有無だけが違う行も 1 行にまとめる（beatoraja は `md5` 単位で 1 譜面として扱うため）。衝突時は **`custom_level` が高い行**のチャート内容（`level`・`title`・`sha256` 等）を採用し、`source_table_names` / `source_table_short_names` は全出自を追記する。`course` は各ヘッダー由来を **配列として連結**。合成ヘッダーは **先頭ヘッダーをベース**にし、`data_url` は既定で **`filtered_data.json` などファイル名のみ**（ヘッダーと同じ公開ディレクトリ上のデータを指す）。
-7. マージ時、データ行の各オブジェクトに **出自の難易度表**を示すフィールドを付与する（下記「出自」節）。
-8. **各ソースの `custom_level_mapping`**（または後方互換のトップレベル **`custom_level_mapping` 配列**）が設定されているときは、**新規に採用した行**（ハッシュありで `row_by_key` に初めて入る行、およびハッシュなしの行）について、**そのループの元ヘッダーインデックス**に対応するマップで、元のレベル列（既定: `level`）を引き、**`custom_level` 列（名前は `custom_level_field`）**に書き込む（下記「独自レベル」節）。
+6. `chart_merge.py` が各行に元表ごとの `custom_level_mapping` を適用し、出典を記録します。
+7. 有効な `md5`（なければ `sha256`）で重複を除きます。数値として最も高い `custom_level` の譜面情報を採用し、同じ値なら先の行を残します。表名と略称はすべての出典を残します。
+8. 先頭のヘッダーを基に合成ヘッダーを作り、各表の `course` を連結します。`data_url` は既定で `filtered_data.json` です。
 
 ## beatoraja（jbmstable-parser）との互換
 
@@ -70,13 +69,13 @@ beatoraja は多くの場合 **ヘッダー JSON の URL**（`…/table/filtered
 
 | キー | 型 | 意味 |
 |------|-----|------|
-| `source_table_index` | 整数 | **`source_tables`（または `source_header_urls`）の並び**で見たときの表番号（**1 始まり**）。同一譜面が複数表に載っている場合は、**`custom_level` が最も高い行**を採用したときの表番号が残ります。 |
+| `source_table_index` | 整数 | **`source_tables`（または `source_header_urls`）の並び**で見たときの表番号（**1 始まり**）。重複行の置き換えでこのキーが欠ける場合があります。出典の一覧には `source_table_names` を使います。 |
 | `source_table_short_names` | 文字列の配列 | 設定の略称（`source_tables[].short_name` または後方互換の `source_table_short_names[i]`）が非空ならその略称（例: `sl`）。無ければ **空配列**になり得ます。複数表に同一譜面があると **`source_table_names` と同様に**後続の略称を追記します。 |
 | `source_table_names` | 文字列の配列 | 設定の **`display_name`**（または後方互換の `source_table_display_names[i]`）が非空ならそれを、無ければ各ヘッダー JSON の `name` / `Name` / `title` / `Title`（なければ `表 N`）から得た **表示名**。複数表に同一譜面があると **複数要素**になります。 |
 | `source_table_register_url` | 文字列（任意） | 設定に書いた **登録用 URL**（例: `table_rec.html`）。`source_tables[].header_url` または `source_header_urls` の同じインデックスの値。 |
 | `source_header_json_url` | 文字列 | 実際に取得した **ヘッダー JSON の HTTPS URL**（HTML から `bmstable` で解決した後の URL）。 |
 
-**重複譜面:** 同一譜面（**`md5` が一致**、または `md5` が無く **`sha256` のみ一致**）は **1 行にまとめ**、`source_table_names` と `source_table_short_names` に後続の表の表示名・略称を追記します。チャート内容は **`custom_level` が高い行**を優先します（beatoraja の K フォルダと Web の独自レベル件数のずれを防ぐため）。`source_table_index` は採用行に合わせて更新されます。
+**重複譜面:** 同一譜面（**`md5` が一致**、または `md5` が無く **`sha256` のみ一致**）は **1 行にまとめ**、`source_table_names` と `source_table_short_names` に後続の表の表示名・略称を追記します。チャート内容は **`custom_level` が高い行**を優先します（beatoraja の K フォルダと Web の独自レベル件数のずれを防ぐため）。行を置き換えた場合、最初に付けた表番号や元表 URL は引き継がれません。
 
 **GitHub Pages の `index.html`:** 列が煩雑にならないよう、`source_header_json_url` と `source_table_register_url` は **画面上は非表示**にしていますが、**`filtered_data_enriched.json`**（および `browser_rows.json` の `table`）には残ります。**`url` / `url_diff`** も Pages の表では既定でオフ（列表示のチェックボックスでオンにできる）です。**beatoraja が読む `filtered_data.json`** からは出自列を除き、元表の `url` / `url_diff` はそのまま残します。**シンボル**（`source_table_short_names`）と**出自（フル）**は別列です。**表 ID**・**出自表（番号）**・**出自（フル）**・**フォルダID**（`song.folder`）も既定でオフです。
 
@@ -110,7 +109,7 @@ beatoraja は多くの場合 **ヘッダー JSON の URL**（`…/table/filtered
 
 列幅・列の既定表示・`index_table`（列順・IR/Chart URL・折りたたみ UI など）の仕様は **[pages-ui-config.md](./pages-ui-config.md)** を参照してください。フロントの実装は **`docs/index.html`**（マークアップ）と **`docs/assets/pages-index-*.js`**（`defer` で読み込み）に分割しています。
 
-**共有用 URL クエリ**（並び替え・絞り込み・列表示など）は **[README.md](../README.md)** の「一覧の URL クエリ」を参照してください。
+並び替え・絞り込み・列表示を共有するには [一覧の URL クエリ](pages-ui-config.md#一覧の-url-クエリ) を参照してください。
 
 **統合難易度表別の曲数:** `filter_table.py` が出力する **`level_stats.json`** を **`level-stats.html`** が読みます（トップの `index.html` は一覧のみ）。元表ごとのカードは `level_field`（既定は設定の `custom_level_source_key`＝`level`）で **SQL 前後**の件数比較を表示します。あわせて **`merged_table`** に統合・重複除去後の当難易度表の行数と、**独自レベル**（`custom_level_field`）別の曲数を載せ、`level-stats.html` 冒頭にカードとして表示します。フィルタがスキップされたビルドでは `level_stats.json` が無く、当該ページはエラー表示になり得ます。
 
@@ -138,7 +137,7 @@ beatoraja は多くの場合 **ヘッダー JSON の URL**（`…/table/filtered
 - **`custom_level_unmapped`:** マップにキーが無かったとき。`omit`（既定） / `source` または `original` / `null`。
 - **重複行:** 複数ソースで同一譜面（`md5` 一致など）が出た場合、マージ後の行は **`custom_level` が高い側**のチャート内容を採用します（`source_table_names` / `source_table_short_names` は全出自を追記）。
 - **`course` 内のチャート行**には現状マップを適用していません（データ配列のメイン行のみ）。
-- **既定の K Original 対応表:** [`tools/table-filter/config/source_tables.json`](../tools/table-filter/config/source_tables.json) の各ソースに **`custom_level_mapping`** を入れており、☆（通常）・▽（第2通常）・sr（Starlight）・sl（Satellite）の **元表 `level` 文字列**を、運用上の **統合スケール 1〜31** に寄せています。表記ゆれ対策で ☆ 表には **`"☆12"` のように記号付きキー**も重ねてあります。Satellite の **`0`〜`12`** は表の後半ブロック（`sl0`〜`sl12` に相当する帯）を優先したマッピングです。行ごとの解釈を変えたい場合は同ファイルを編集してコミットしてください。
+- **既定の K Original 対応表:** [`tools/table-filter/config/source_tables.json`](../tools/table-filter/config/source_tables.json) の各ソースに **`custom_level_mapping`** を入れており、☆（通常）・▽（第2通常）・sr（Starlight）・sl（Satellite）の **元表 `level` 文字列**を、運用上の **統合スケール 1〜31** に寄せています。例えば通常難易度表の `12` は K18、Satellite の `0` は K17 に対応します。行ごとの解釈を変えたい場合は同ファイルを編集してコミットしてください。
 
 ## 例: stellabms（HTML からヘッダー JSON を解決）
 

@@ -13,7 +13,7 @@
 | **build** | チェックアウト → `songdata.db` 取得 → `ruff` / ユニットテスト / 設定検証 → `filter_table.py` → `build_pages_table.py` → `browser_rows` 検証 → スモーク → `configure-pages` → `upload-pages-artifact` |
 | **deploy** | `needs: build`。`actions/deploy-pages` のみ（[actions/deploy-pages](https://github.com/actions/deploy-pages) が推奨する **build / deploy 分離**。[starter-workflows の Pages 例](https://github.com/actions/starter-workflows/tree/main/pages) と同型） |
 
-トリガー: `main` への **push**、または **Actions → Deploy GitHub Pages → Run workflow**（`workflow_dispatch`）。
+`main` への push または **Actions → Deploy GitHub Pages → Run workflow**（`workflow_dispatch`）で起動します。**Release の公開やアセットの差し替えでは起動しません。**
 
 ## `songdata.db` の取得（毎回）
 
@@ -22,7 +22,7 @@
 - **`gh release view`** でログ用にタグ名を表示
 - **`test -s songdata.db`** で **非空**を必須化（取得失敗・空ファイルは **ワークフロー失敗**）
 
-**Latest** は GitHub の定義どおり **プレリリースでない通常 Release** のうち最新です。プレリリースのみだと取得に失敗し得ます。詳細は [github-releases-songdata.md](./github-releases-songdata.md) の「GitHub Actions」節。
+取得対象は GitHub で **Latest** と表示される通常の Release です。タグ名やアセットの更新日時では選びません。意図した DB が使われない場合は [Release と実行ログの確認方法](github-releases-songdata.md#反映されないとき) を参照してください。
 
 ## `build` ジョブ内の処理順
 
@@ -40,7 +40,8 @@
 
 ### 終了コード・DB 周りの要点
 
-- **`filter_table.py`:** `enabled: false`・ヘッダー URL 空などでは **0 で終了**し、その後の `build_pages_table.py` は続きます。**`songdata.db` が無い場合**は **ローカル**では `skip_if_no_songdata: true`（既定）なら **0 でスキップ**。**GitHub Actions**（`GITHUB_ACTIONS=true`）では **エラー終了**（生成物の主要 JSON は `.gitignore` のため、静かにスキップすると空表がデプロイされるのを防ぐため）。例外としてワークフローに **`FILTER_CI_ALLOW_MISSING_SONGDATA=1`** を付けたときのみスキップ可能。
+- **ワークフローでは DB が必須です。** `enabled: false` や `FILTER_CI_ALLOW_MISSING_SONGDATA=1` でも、スクリプト実行前のダウンロードと非空チェックは省略されません。
+- `filter_table.py` は `enabled: false` または元表 URL が空なら処理をスキップします。ローカルでは DB がなくても `skip_if_no_songdata: true`（既定）ならスキップします。
 - **`beatoraja_empty_rows_policy: fail`（既定）:** beatoraja 向けデータが 0 件なら **`filter_table.py` は終了コード 1**。
 - **`build_pages_table.py`:** 入力データ JSON が両方無い場合は **空の `browser_rows.json`**（理由を `meta` に記録）を書き、**そのステップ自体は**失敗させません（前段で `filter_table` が落ちていればそこで止まる想定）。
 

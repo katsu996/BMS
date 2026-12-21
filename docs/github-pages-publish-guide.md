@@ -30,11 +30,13 @@ GitHub で **Public** リポジトリを作成します。名前は任意（例:
 
 | パス | 役割 |
 |------|------|
-| `.github/workflows/pages.yml` | `docs/` を GitHub Pages にデプロイ（`ruff` / `unittest` / 設定例検証 → **Latest Release から `songdata.db` を取得** → 難易度表フィルタ → スモーク → build/deploy 分割） |
+| `.github/workflows/pages.yml` | Latest Release から DB を取得し、テスト・表の生成・検証後に `docs/` を公開 |
+| `.gitignore` | リポジトリ直下の `songdata.db` や生成 JSON を Git の管理対象から除外 |
 | `pyproject.toml`、`uv.lock`、`ruff.toml`、`.python-version`、`.node-version` | ワークフローで使う Python・uv・Node.js のバージョン、開発依存、静的解析の設定 |
 | `docs/.nojekyll` | Jekyll を無効化し、**そのまま静的ファイル**として配信する |
 | `docs/` 以下の JSON や HTML | 公開したい中身（難易度表 JSON はここに配置、または Actions で `docs/table/` に生成） |
-| `tools/table-filter/`（任意） | `songdata.db` と SQL で元表を絞り込む場合にコピー |
+| `tools/table-filter/` | 同梱ワークフローで必須。テスト・設定・難易度表の生成に使用 |
+| `scripts/`（任意） | Windows バッチで DB をアップロードする場合に使用。認証情報はコピーしない |
 
 ### 3. GitHub Pages のソースを「GitHub Actions」にする
 
@@ -43,29 +45,25 @@ GitHub で **Public** リポジトリを作成します。名前は任意（例:
 
 初回はワークフロー実行後に反映されます。
 
-### 4. `main` に push する
+### 4. `main` と Latest Release を用意する
+
+- **新しいリポジトリに `main` がある場合**：先に [ブラウザで `songdata.db` を Release に添付](github-releases-songdata.md#ブラウザで公開する) し、下記の push で公開します。手動実行は不要です。
+- **空のリポジトリの場合**：先に下記の push で `main` を作ります。初回の Actions は Release がないため DB 取得で失敗します。その後 [DB をアップロードし、Actions を手動実行](github-releases-songdata.md) してください。
 
 ```bash
 git add .
-git commit -m "Add GitHub Pages workflow and static files"
+git status --short  # DB やトークンを含めていないか確認
+git commit -m "ci: 難易度表を GitHub Pages に公開する"
 git push -u origin main
 ```
 
 **Actions** タブで `Deploy GitHub Pages` が成功すると、**Settings → Pages** に表示される **サイトの URL**（例: `https://<user>.github.io/<repo>/`）で公開されます。
 
-### 5. beatoraja に URLを登録
+### 5. beatoraja に URL を登録
 
-公開した JSON の **フル URL**（`https://.../something.json`）を、beatoraja の **設定 → リソース → Table URL** に追加し、**難易度表読み込み**を実行します。
+beatoraja の **設定 → リソース → Table URL** に `https://<user>.github.io/<repo>/table/filtered_header.json` を追加し、**難易度表読み込み**を実行します。
 
-- ファイルを `docs/my-table.json` に置いた場合の URL の例:  
-  `https://<user>.github.io/<repo>/my-table.json`
-
-## 難易度表の自動生成（songdata.db × SQL）
-
-`tools/table-filter/` を同梱し、**リポジトリ直下の `songdata.db`** と **`tools/table-filter/config/filter_config.json`** を用意すると、push 時に **元表を取得してフィルタした JSON** を `docs/table/` に出力し、続けて **`browser_rows.json`**（表＋DB マージ）を生成してから Pages 公開できます。サイトの **`index.html`** がトップでそのデータを表形式表示し、**`level-stats.html`** が **`table/level_stats.json`** から統合難易度表別のレベル別件数（SQL 前後の比較列つき）を別ページで表示します。
-
-- **あなたが触るファイル・設定:** [README.md](../README.md) の「手動で行う作業」
-- **Actions とスクリプトの裏側:** [ci-github-pages-workflow.md](./ci-github-pages-workflow.md)（ジョブ順・DB 取得）、[github-actions-songdata-table-filter.md](./github-actions-songdata-table-filter.md)（フィルタ内部）
+次回からは [DB の更新や設定変更](../README.md) だけで同じ URL の表を更新できます。
 
 ## ローカルでのファイル配置のコツ
 

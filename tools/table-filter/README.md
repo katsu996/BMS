@@ -7,7 +7,7 @@
 3. ヘッダー JSON の **`data_url` を、既定ではデータファイル名のみ**（例: `filtered_data.json`）にし、beatoraja が **ヘッダーと同じディレクトリ**から取得できるようにした `filtered_header.json` を出力する（絶対 URL が必要なときは `use_relative_data_url: false` と `site_base_url` を使う）。
 4. `filter_table.py` は各元表について **`sql_where` 通過後・重複マージ前**の行をレベル列別に数え、あわせて **SQL 条件を掛ける前の元表データ行**も同じレベル列で数え、`level_stats.json`（`level_rows` で前後を同一表の行に並べる）を出力する（既定ファイル名は `output_level_stats_filename`）。
 5. `build_pages_table.py` が `filtered_data_enriched.json`（無ければ `filtered_data.json`）と `song` を突き合わせ `browser_rows.json` を生成する。`docs/index.html` と `docs/assets/pages-index-*.js` が一覧を表示し、`docs/level-stats.html` が `level_stats.json` を読んで統合難易度表別のレベル別件数を表示する。
-6. 複数の元表をマージするとき、**各行に出自情報**（`source_table_index`・`source_table_short_names`・`source_table_names` など）を付与する。同一譜面が複数表に載っている場合は `source_table_names` / `source_table_short_names` に複数の表ラベルが入る（`source_table_index` は先勝ちの表の番号のまま）。
+6. 複数の元表をマージするとき、**各行に出自情報**（`source_table_index`・`source_table_short_names`・`source_table_names` など）を付与する。同一譜面が複数表に載っている場合は `source_table_names` / `source_table_short_names` に複数の表ラベルが入る。譜面情報は数値として最も高い独自レベルの行を採用する（[重複時の出典情報](../../docs/github-actions-songdata-table-filter.md)）。
 
 **運用で触る設定・手順**（SQL、URL、DB の置き場所、push、Table URL）は **[リポジトリ直下の README.md](../../README.md)** を参照してください。
 
@@ -37,19 +37,18 @@
 
 ## ローカル実行
 
-リポジトリ直下の [`mise.toml`](../../mise.toml) で Python・uv・テスト用 Node.js のバージョンを固定しています。mise を利用する場合は、先に `mise install` を実行してください。
+1. beatoraja で譜面を再スキャンして終了し、`songdata.db` をリポジトリ直下にコピーします。ローカルで試すだけなら GitHub へのアップロードは不要です。
+2. リポジトリ直下で以下を順に実行します。mise を利用する場合は先に `mise install` で [指定バージョン](../../mise.toml) をインストールしてください。元表の取得にはネットワーク接続が必要です。
 
 ```bash
 uv sync --locked
 # 既定（相対 data_url）なら SITE_BASE_URL は不要
 uv run python tools/table-filter/filter_table.py --config tools/table-filter/config/filter_config.json
 uv run python tools/table-filter/build_pages_table.py --config tools/table-filter/config/filter_config.json
-# 絶対 URL で data_url を書きたい場合のみ:
-export SITE_BASE_URL="https://あなた.github.io/リポジトリ名/table"
-# かつ config/filter_config.json で "use_relative_data_url": false
+uv run python -m http.server 8080 --bind 127.0.0.1 --directory docs
 ```
 
-事前に **リポジトリ直下の `songdata.db`**（または `filter_config.json` の `songdata_db` で指定したパス）を配置し、`source_tables`（または `source_header_urls` / `source_header_url`）を埋めてください。
+[一覧](http://127.0.0.1:8080/) と [曲数](http://127.0.0.1:8080/level-stats.html) を確認し、`Ctrl+C` でサーバーを終了します。DB を更新したら、コピーと `filter_table.py` 以降を繰り返します。
 
 ## SQL インジェクション対策
 
