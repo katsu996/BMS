@@ -59,7 +59,7 @@ jobs:
         run: echo "workflow_dispatch note=$NOTE"
 
       - name: Setup uv + Python
-        uses: astral-sh/setup-uv@v8.3.2
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           version-file: pyproject.toml
 
