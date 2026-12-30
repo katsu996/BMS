@@ -47,3 +47,13 @@ Table URL の例：`https://<ユーザー名>.github.io/<リポジトリ名>/tab
 ## 詳細資料
 
 [ドキュメント一覧](docs/README.md) · [設定キー一覧](docs/filter-config-schema.md) · [フィルタの仕組み](docs/github-actions-songdata-table-filter.md) · [Actions の処理順](docs/ci-github-pages-workflow.md) · [別リポジトリでの公開](docs/github-pages-publish-guide.md)
+
+## 依存関係の脆弱性監査
+
+固定した uv 0.13.17 でロック済みの公開依存関係を OSV に照会します。脆弱性が検出された場合は終了コードが非ゼロになり、無視せず確認します。
+
+```sh
+uv audit --locked
+# または
+uv run --locked poe audit
+```

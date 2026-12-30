@@ -8,6 +8,7 @@ requires-python = ">=3.14.10,<3.15"
 required-version = ">=0.13.7,<0.14"
 
 [tool.poe.tasks]
+audit = {cmd="uv audit --locked", help="依存関係の脆弱性スキャン"}
 check = {cmd="ruff check", help="リントチェック"}
 lint = {cmd="ruff check --fix", help="リント"}
 format = {cmd="ruff format", help="フォーマット"}
